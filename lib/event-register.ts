@@ -13,6 +13,7 @@
 //   消去される。
 import { FieldValue } from 'firebase-admin/firestore';
 import { db, messaging } from './firebase-admin';
+import { isPortalEventMuted, recordPortalMembership } from './portal';
 import {
   EVENT_SUBCOLLECTIONS,
   EventConfig,
@@ -229,17 +230,30 @@ export async function registerEventVisitor(
   });
   await batch.commit();
 
-  // 配信は言語別 FCM トピック宛て。所属を毎回揃え直す（失敗しても
+  // マルチテナント（ポータル）の参加先リストへ記録する（失敗しても
   // 登録自体は成立させる）。
-  await syncLocaleTopicMembership(eventId, input.fcmToken, lang, previousToken);
-  if (event.channels.length > 0) {
-    await syncChannelTopicMembership(
-      eventId,
-      input.fcmToken,
-      lang,
-      selectedChannels,
-      event.channels.map((c) => c.id),
-    );
+  try {
+    await recordPortalMembership(memberId, eventId);
+  } catch (error) {
+    console.warn('[portal] 参加先の記録に失敗:', error);
+  }
+
+  // 配信は言語別 FCM トピック宛て。所属を毎回揃え直す（失敗しても
+  // 登録自体は成立させる）。ポータルで通知オフの間は付け直さない。
+  const portalMuted = await isPortalEventMuted(eventId, memberId).catch(
+    () => false,
+  );
+  if (!portalMuted) {
+    await syncLocaleTopicMembership(eventId, input.fcmToken, lang, previousToken);
+    if (event.channels.length > 0) {
+      await syncChannelTopicMembership(
+        eventId,
+        input.fcmToken,
+        lang,
+        selectedChannels,
+        event.channels.map((c) => c.id),
+      );
+    }
   }
 
   return { ok: true, memberId };
@@ -339,7 +353,10 @@ export async function updateSubscriberLanguage(
   await ref.update({ lang, updatedAt: FieldValue.serverTimestamp() });
 
   const token = typeof data.fcmToken === 'string' ? data.fcmToken : '';
-  if (token) {
+  const portalMuted = token
+    ? await isPortalEventMuted(eventId, memberId).catch(() => false)
+    : false;
+  if (token && !portalMuted) {
     // 旧言語だけでなく、自分の言語以外の全トピックから外して揃え直す
     // （過去に解除が失敗して残っていても、ここで修復される）。
     await syncLocaleTopicMembership(eventId, token, lang);
@@ -394,7 +411,10 @@ export async function updateSubscriberChannels(
     updatedAt: FieldValue.serverTimestamp(),
   });
   const token = typeof data.fcmToken === 'string' ? data.fcmToken : '';
-  if (token && event.channels.length > 0) {
+  const portalMuted = token
+    ? await isPortalEventMuted(eventId, memberId).catch(() => false)
+    : false;
+  if (token && !portalMuted && event.channels.length > 0) {
     const lang = normalizeLocale(data.lang, event.defaultLocale);
     await syncChannelTopicMembership(
       eventId,

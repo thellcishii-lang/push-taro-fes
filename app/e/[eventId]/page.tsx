@@ -889,6 +889,22 @@ export default function EventVisitorPage() {
             </p>
           </div>
         </div>
+        <a
+          href="/portal"
+          style={{
+            flexShrink: 0,
+            marginTop: 4,
+            padding: '7px 14px',
+            borderRadius: 999,
+            background: '#0e7fc4',
+            color: '#fff',
+            fontSize: 12.5,
+            fontWeight: 800,
+            textDecoration: 'none',
+          }}
+        >
+          {uiText(locale, 'portalLink')}
+        </a>
         <svg
           aria-hidden="true"
           width="26"
