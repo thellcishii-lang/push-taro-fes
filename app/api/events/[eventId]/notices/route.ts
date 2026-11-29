@@ -60,5 +60,15 @@ export async function GET(
     undefined,
     memberChannels,
   );
+  // ポータルの未読バッジ用に、最終確認時刻を記録する（失敗しても
+  // お知らせの取得自体は成立させる）。
+  try {
+    await subscriberSnap.ref.update({
+      lastNoticeSeenAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.warn('[portal] 最終確認時刻の記録に失敗:', error);
+  }
+
   return NextResponse.json({ notices });
 }
