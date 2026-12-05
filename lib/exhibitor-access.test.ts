@@ -9,6 +9,7 @@ import {
   buildExhibitorPasswordReissueEmail,
   ExhibitorAccessError,
   exhibitorRedeemUrl,
+  exhibitorSessionUid,
   generateAccessCode,
   hashAccessCode,
   isValidExhibitorEmail,
@@ -377,6 +378,98 @@ describe('authenticateExhibitor', () => {
         deps,
       ),
     ).resolves.toBeNull();
+  });
+});
+
+describe('authenticateExhibitor（同じメールを2イベントに登録）', () => {
+  // イベント単位で効く保存層（fakeDeps は eventId を無視するため専用に用意）。
+  function twoEventDeps() {
+    const records = new Map<string, StoredExhibitorAccess>();
+    const key = (eventId: string, id: string) => `${eventId}:${id}`;
+    let nextId = 1;
+    const sent: Array<{ to: string; subject: string; html: string }> = [];
+    const store: ExhibitorAccessDeps['store'] = {
+      findByEmail: vi.fn(async (eventId: string, email: string) => {
+        for (const [k, record] of records) {
+          if (k.startsWith(`${eventId}:`) && record.email === email) {
+            return { ...record };
+          }
+        }
+        return null;
+      }),
+      getById: vi.fn(async (eventId: string, exhibitorId: string) => {
+        const record = records.get(key(eventId, exhibitorId));
+        return record ? { ...record } : null;
+      }),
+      createExhibitor: vi.fn(
+        async (
+          eventId: string,
+          input: { name: string; email: string; lang: 'ja' },
+        ) => {
+          const id = `exhibitor-${nextId++}`;
+          records.set(key(eventId, id), {
+            id,
+            name: input.name,
+            email: input.email,
+            accessCodeHash: null,
+          });
+          return { id };
+        },
+      ),
+      setAccessCodeHash: vi.fn(
+        async (eventId: string, exhibitorId: string, encodedHash: string) => {
+          const record = records.get(key(eventId, exhibitorId));
+          if (record) record.accessCodeHash = encodedHash;
+        },
+      ),
+      setEmail: vi.fn(async () => {}),
+      updateProfile: vi.fn(async () => {}),
+      deleteExhibitor: vi.fn(async () => {}),
+      countCoupons: vi.fn(async () => 0),
+      countClaims: vi.fn(async () => 0),
+    };
+    const sendMail = vi.fn(
+      async (args: { to: string; subject: string; html: string }) => {
+        sent.push(args);
+        return { success: true };
+      },
+    );
+    return { deps: { store, sendMail } as ExhibitorAccessDeps, sent };
+  }
+
+  it('各イベントのコードはそのイベントでだけ通り、他方では通らない', async () => {
+    const { deps, sent } = twoEventDeps();
+    const a = await registerExhibitor(
+      { eventId: 'event-A', name: 'Aの出店者', email: EMAIL },
+      deps,
+    );
+    const b = await registerExhibitor(
+      { eventId: 'event-B', name: 'Bの出店者', email: EMAIL },
+      deps,
+    );
+    const codeA = codeFromMail(sent[0].html);
+    const codeB = codeFromMail(sent[1].html);
+
+    await expect(
+      authenticateExhibitor({ eventId: 'event-A', email: EMAIL, code: codeA }, deps),
+    ).resolves.toMatchObject({ exhibitorId: a.exhibitorId });
+    await expect(
+      authenticateExhibitor({ eventId: 'event-B', email: EMAIL, code: codeB }, deps),
+    ).resolves.toMatchObject({ exhibitorId: b.exhibitorId });
+    // 片方のイベントのコードでは、もう片方に入れない（引っ張られない）。
+    await expect(
+      authenticateExhibitor({ eventId: 'event-A', email: EMAIL, code: codeB }, deps),
+    ).resolves.toBeNull();
+    await expect(
+      authenticateExhibitor({ eventId: 'event-B', email: EMAIL, code: codeA }, deps),
+    ).resolves.toBeNull();
+    // セッションの合成 uid もイベントごとに別になる。
+    expect(exhibitorSessionUid('event-A', a.exhibitorId)).toBe(
+      `exhibitor:event-A:${a.exhibitorId}`,
+    );
+    expect(exhibitorSessionUid('event-B', b.exhibitorId)).toBe(
+      `exhibitor:event-B:${b.exhibitorId}`,
+    );
   });
 });
 

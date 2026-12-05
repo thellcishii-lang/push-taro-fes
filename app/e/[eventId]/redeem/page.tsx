@@ -6,6 +6,11 @@
 // クーポンだけを消し込む。ログインはサーバー照合（exhibitor-login API）が
 // 発行するカスタムトークンでセッション化する。出店者は Firebase Auth の
 // アカウントを持たない（Auth は主催者だけ）。
+// Auth のセッション枠はオリジンに1つだけなので、別イベントの出店者
+// セッションが残っている間はこのイベントの出店者ではない。その場合は
+// exhibitor-me を引かず、このイベントのログインフォームと案内を出す
+// （このイベントのパスワードでログインすれば、このイベント用に
+// 切り替わる）。
 // 他社のクーポンかどうかはサーバー側（消込API）が判定するので、
 // ここで他社のQRを読んでも 403 で弾かれる。
 // カメラ読み取りの作法は本家の店舗画面（app/shop）に合わせている。
@@ -32,6 +37,7 @@ import {
   type Locale,
 } from '@/lib/i18n';
 import { redeemText, uiText } from '@/lib/ui-text';
+import { exhibitorSessionScope } from '@/lib/exhibitor-session-uid';
 import PasswordInput from '@/components/PasswordInput';
 
 interface Exhibitor {
@@ -189,6 +195,13 @@ export default function ExhibitorRedeemPage() {
     return unsub;
   }, []);
 
+  // 今のセッションが「このイベントの出店者」かどうか。別イベントの
+  // 出店者セッション（foreign）や主催者の通常セッション（none）が
+  // 生きている間は、このイベントの出店者としては扱わない。
+  const sessionScope = exhibitorSessionScope(user?.uid, eventId);
+  const isOwnEventSession = sessionScope === 'own';
+  const foreignSession = sessionScope === 'foreign';
+
   const callApi = useCallback(
     async (path: string, init?: RequestInit) => {
       if (!user) throw new Error(redeemText(locale, 'loginRequired'));
@@ -215,7 +228,7 @@ export default function ExhibitorRedeemPage() {
   }, [callApi, eventId]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !isOwnEventSession) return;
     (async () => {
       try {
         const me = await callApi(`/api/events/${eventId}/exhibitor-me`);
@@ -233,7 +246,7 @@ export default function ExhibitorRedeemPage() {
     })();
     // locale は初期言語の確定にだけ使い、変更時の再取得は handleLocaleChange 側で行う
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, eventId, callApi]);
+  }, [user, eventId, callApi, isOwnEventSession]);
 
   const handleLocaleChange = async (next: Locale) => {
     setLocale(next);
@@ -507,7 +520,7 @@ export default function ExhibitorRedeemPage() {
 
   if (!authReady) return <main style={containerStyle}>{uiText(locale, 'loading')}</main>;
 
-  if (!user) {
+  if (!user || !isOwnEventSession) {
     return (
       <main style={containerStyle}>
         {brandRow(languagePills)}
@@ -515,6 +528,22 @@ export default function ExhibitorRedeemPage() {
           {redeemText(locale, 'redeemLoginTitle')}
         </h1>
         <section style={{ ...cardStyle, padding: 16, marginTop: 14 }}>
+          {foreignSession && (
+            <p
+              style={{
+                fontSize: 13.5,
+                fontWeight: 600,
+                color: '#92400e',
+                backgroundColor: '#fffbeb',
+                border: '1px solid #fde68a',
+                borderRadius: 10,
+                padding: '10px 12px',
+                margin: '0 0 14px',
+              }}
+            >
+              {redeemText(locale, 'foreignSessionNote')}
+            </p>
+          )}
           <label style={{ display: 'block', fontSize: 13, fontWeight: 600 }}>
             {redeemText(locale, 'emailLabel')}
             <input style={inputStyle} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
