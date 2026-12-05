@@ -3,6 +3,8 @@
 // app/event-admin/[eventId]/coupons/page.tsx
 // Push-taro FES 主催者向けのクーポン管理画面（管理画面③）。
 // 出店者（会社）の登録と、クーポンの登録・一覧を行う。クーポンはイベント全体で上限あり。
+// 出店者の編集（名前・メール）と削除もここで行う。削除はクーポンや
+// 取得・消込の履歴がある出店者をサーバー側で拒否する（理由が表示される）。
 // 案内PDFの管理は設定画面（④）に移した（2026-11-11）。
 // 画面の固定文は4言語辞書（lib/ui-text.ts の ADMIN_TEXT）。
 // 見た目は承認済みモック準拠。ログイン後は共通シェル（components/AdminShell）
@@ -312,6 +314,76 @@ export default function EventCouponAdminPage() {
     }
   };
 
+  // 出店者の編集。名前とメールアドレスだけを直す（パスワードは変わらない）。
+  // メールを変えると消込ログインの ID も新しいメールになる。メール欄を
+  // 空にして保存した場合はメール変更なしとして扱う（サーバー側の仕様）。
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const handleStartEdit = (exhibitor: Exhibitor) => {
+    setEditingId(exhibitor.id);
+    setEditName(exhibitor.name);
+    setEditEmail(exhibitor.email ?? '');
+    setExhibitorMessage('');
+    setExhibitorMailWarning('');
+  };
+
+  const handleSaveEdit = async (exhibitor: Exhibitor) => {
+    setEditBusy(true);
+    setExhibitorMessage('');
+    setExhibitorMailWarning('');
+    try {
+      await callApi(`/api/events/${eventId}/exhibitors/${exhibitor.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: editName, email: editEmail }),
+      });
+      setExhibitorMessage(adminText(locale, 'exhibitorUpdated'));
+      setEditingId(null);
+      await loadAll();
+    } catch (e) {
+      setExhibitorMessage(
+        e instanceof Error ? e.message : adminText(locale, 'exhibitorUpdateFailed'),
+      );
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
+  // 出店者の削除。間違えて登録した出店者を消すためのもの。クーポンや
+  // 取得・消込の履歴がある出店者はサーバーが 409 で拒否し、理由が
+  // そのままメッセージに出る。
+  const handleDeleteExhibitor = async (exhibitor: Exhibitor) => {
+    if (
+      !window.confirm(
+        adminText(locale, 'exhibitorDeleteConfirm', { name: exhibitor.name }),
+      )
+    )
+      return;
+    setBusy(true);
+    setDeletingId(exhibitor.id);
+    setExhibitorMessage('');
+    setExhibitorMailWarning('');
+    try {
+      await callApi(`/api/events/${eventId}/exhibitors/${exhibitor.id}`, {
+        method: 'DELETE',
+      });
+      setExhibitorMessage(adminText(locale, 'exhibitorDeleted'));
+      if (editingId === exhibitor.id) setEditingId(null);
+      if (couponExhibitorFilter === exhibitor.id) setCouponExhibitorFilter(null);
+      await loadAll();
+    } catch (e) {
+      setExhibitorMessage(
+        e instanceof Error ? e.message : adminText(locale, 'exhibitorDeleteFailed'),
+      );
+    } finally {
+      setBusy(false);
+      setDeletingId(null);
+    }
+  };
+
   const handleAddCoupon = async () => {
     setBusy(true);
     setPendingForm('coupon');
@@ -458,8 +530,8 @@ export default function EventCouponAdminPage() {
             />
             <div style={{ ...cardStyle, padding: '4px 20px', marginTop: 12 }}>
               {visibleExhibitors.map((exhibitor, i) => (
+                <div key={exhibitor.id}>
                 <div
-                  key={exhibitor.id}
                   id={`admin-row-exhibitor-${exhibitor.id}`}
                   onClick={() => handleSelectExhibitor(exhibitor)}
                   style={{
@@ -541,7 +613,109 @@ export default function EventCouponAdminPage() {
                       {reissuingId === exhibitor.id && <ButtonSpinner />}
                       {adminText(locale, 'exhibitorReissueButton')}
                     </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleStartEdit(exhibitor);
+                      }}
+                      disabled={busy}
+                      style={{
+                        padding: '5px 12px',
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        borderRadius: 999,
+                        border: '1px solid #D9D4EC',
+                        backgroundColor: '#ffffff',
+                        color: VIOLET,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        opacity: busy ? 0.6 : 1,
+                      }}
+                    >
+                      {adminText(locale, 'exhibitorEditButton')}
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDeleteExhibitor(exhibitor);
+                      }}
+                      disabled={busy}
+                      style={{
+                        padding: '5px 12px',
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        borderRadius: 999,
+                        border: '1px solid #fecaca',
+                        backgroundColor: '#ffffff',
+                        color: '#b91c1c',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        opacity: busy ? 0.6 : 1,
+                      }}
+                    >
+                      {deletingId === exhibitor.id && <ButtonSpinner />}
+                      {adminText(locale, 'exhibitorDeleteButton')}
+                    </button>
                   </span>
+                </div>
+                {editingId === exhibitor.id && (
+                  <div
+                    style={{
+                      padding: '2px 0 14px',
+                      borderBottom:
+                        i < visibleExhibitors.length - 1 ? '1px solid #F0EDF8' : 'none',
+                    }}
+                  >
+                    <label style={labelStyle}>
+                      {adminText(locale, 'exhibitorNameLabel')}
+                      <input
+                        style={inputStyle}
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                      />
+                    </label>
+                    <label style={labelStyle}>
+                      {adminText(locale, 'exhibitorEmailLabel')}
+                      <input
+                        style={inputStyle}
+                        type="email"
+                        value={editEmail}
+                        onChange={(e) => setEditEmail(e.target.value)}
+                      />
+                    </label>
+                    <p style={{ fontSize: 12, color: '#64748b', marginBottom: 10 }}>
+                      {adminText(locale, 'exhibitorEditEmailNote')}
+                    </p>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        onClick={() => void handleSaveEdit(exhibitor)}
+                        disabled={editBusy || !editName.trim()}
+                        style={{ ...primaryButtonStyle, padding: '9px 18px', fontSize: 13.5 }}
+                      >
+                        <span style={adminButtonContentStyle}>
+                          {editBusy && <ButtonSpinner />}
+                          {adminText(locale, 'exhibitorEditSaveButton')}
+                        </span>
+                      </button>
+                      <button
+                        onClick={() => setEditingId(null)}
+                        disabled={editBusy}
+                        style={{
+                          padding: '9px 18px',
+                          fontSize: 13.5,
+                          fontWeight: 600,
+                          borderRadius: 12,
+                          border: '1px solid #D9D4EC',
+                          backgroundColor: '#ffffff',
+                          color: VIOLET,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {adminText(locale, 'exhibitorEditCancelButton')}
+                      </button>
+                    </div>
+                  </div>
+                )}
                 </div>
               ))}
               {matchedExhibitors.length === 0 && (
