@@ -25,10 +25,12 @@ timingSafeEqual,
 import { FieldValue} from 'firebase-admin/firestore';
 import { db} from './firebase-admin';
 import {
+EVENT_COUPONS_COLLECTION,
 EVENT_EXHIBITORS_COLLECTION,
 createExhibitor,
 type EventExhibitor,
 } from './event-coupon';
+import { EVENT_SUBCOLLECTIONS } from './event';
 import { resolveLocale, type Locale} from './i18n';
 import { sendEmail} from './mailer';
 import { APP_ORIGIN, resolveAppOrigin } from './app-origin';
@@ -214,6 +216,14 @@ exhibitorId: string,
 encodedHash: string,
 ): Promise<void>;
 setEmail(eventId: string, exhibitorId: string, email: string): Promise<void>;
+updateProfile(
+eventId: string,
+exhibitorId: string,
+input: { name: string; email: string | null },
+): Promise<void>;
+deleteExhibitor(eventId: string, exhibitorId: string): Promise<void>;
+countCoupons(eventId: string, exhibitorId: string): Promise<number>;
+countClaims(eventId: string, exhibitorId: string): Promise<number>;
 }
 
 function exhibitorsRef(eventId: string) {
@@ -267,6 +277,34 @@ await exhibitorsRef(eventId)
 },
 async setEmail(eventId, exhibitorId, email) {
 await exhibitorsRef(eventId).doc(exhibitorId).update({ email});
+},
+async updateProfile(eventId, exhibitorId, input) {
+await exhibitorsRef(eventId)
+.doc(exhibitorId)
+.update({ name: input.name, email: input.email });
+},
+async deleteExhibitor(eventId, exhibitorId) {
+await exhibitorsRef(eventId).doc(exhibitorId).delete();
+},
+async countCoupons(eventId, exhibitorId) {
+const snap = await db
+.collection('events')
+.doc(eventId)
+.collection(EVENT_COUPONS_COLLECTION)
+.where('exhibitorId', '==', exhibitorId)
+.count()
+.get();
+return snap.data().count;
+},
+async countClaims(eventId, exhibitorId) {
+const snap = await db
+.collection('events')
+.doc(eventId)
+.collection(EVENT_SUBCOLLECTIONS.claims)
+.where('exhibitorId', '==', exhibitorId)
+.count()
+.get();
+return snap.data().count;
 },
 };
 
@@ -574,4 +612,91 @@ await reissueExhibitorPassword(
 { eventId: input.eventId, exhibitorId: exhibitor.id, eventName: input.eventName},
 deps,
 );
+}
+
+// ─── 編集・削除（主催者操作）───
+
+export interface UpdateExhibitorProfileResult {
+  id: string;
+  name: string;
+  email: string | null;
+}
+
+/**
+ * 出店者情報の編集（主催者操作）。名前とメールアドレスだけを変更し、
+ * アクセスコード（パスワード）のハッシュには一切触れない。
+ * - 出店者が無ければ 404。名前が空なら 400。メール形式が不正なら 400。
+ * - メールが同一イベント内の他の出店者と重なれば 409。
+ * - メール未指定（空文字・未送信）ならメールは変更しない（再発行と同じ扱い）。
+ *   メールが変われば消込ログインの ID も新しいメールになる。
+ */
+export async function updateExhibitorProfile(
+  input: {
+    eventId: string;
+    exhibitorId: string;
+    name: string;
+    email?: string | null;
+  },
+  deps: ExhibitorAccessDeps = defaultDeps,
+): Promise<UpdateExhibitorProfileResult> {
+  const exhibitor = await deps.store.getById(input.eventId, input.exhibitorId);
+  if (!exhibitor) throw new ExhibitorAccessError('出店者が見つかりません', 404);
+  const name = input.name.trim();
+  if (!name) throw new ExhibitorAccessError('出店者名が必要です', 400);
+
+  let email = exhibitor.email;
+  const requested = input.email?.trim();
+  if (requested) {
+    const normalized = normalizeExhibitorEmail(requested);
+    if (!isValidExhibitorEmail(normalized)) {
+      throw new ExhibitorAccessError(
+        'メールアドレスの形式が正しくありません',
+        400,
+      );
+    }
+    if (normalized !== email) {
+      const duplicate = await deps.store.findByEmail(input.eventId, normalized);
+      if (duplicate && duplicate.id !== exhibitor.id) {
+        throw new ExhibitorAccessError(
+          'そのメールアドレスはこのイベントで既に登録されています',
+          409,
+        );
+      }
+      email = normalized;
+    }
+  }
+  await deps.store.updateProfile(input.eventId, exhibitor.id, { name, email });
+  return { id: exhibitor.id, name, email };
+}
+
+/**
+ * 出店者の削除（主催者操作）。間違えて登録した出店者を消すためのもの。
+ * クーポンの登録や取得・消込の履歴が残っている出店者は、履歴ごと
+ * 消えてしまうのを防ぐため削除を拒否する（409）。履歴の無い
+ * 出店者だけを消す。FES には出店者単位の課金・広告の仕組みは無い。
+ */
+export async function deleteExhibitor(
+  input: { eventId: string; exhibitorId: string },
+  deps: ExhibitorAccessDeps = defaultDeps,
+): Promise<void> {
+  const exhibitor = await deps.store.getById(input.eventId, input.exhibitorId);
+  if (!exhibitor) throw new ExhibitorAccessError('出店者が見つかりません', 404);
+  const couponCount = await deps.store.countCoupons(
+    input.eventId,
+    exhibitor.id,
+  );
+  if (couponCount > 0) {
+    throw new ExhibitorAccessError(
+      'この出店者にはクーポンが登録されているため削除できません',
+      409,
+    );
+  }
+  const claimCount = await deps.store.countClaims(input.eventId, exhibitor.id);
+  if (claimCount > 0) {
+    throw new ExhibitorAccessError(
+      'この出店者にはクーポンの取得・消込履歴があるため削除できません',
+      409,
+    );
+  }
+  await deps.store.deleteExhibitor(input.eventId, exhibitor.id);
 }
