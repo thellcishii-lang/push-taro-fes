@@ -21,6 +21,7 @@ import {
 } from './event';
 import { normalizeLocale, type Locale } from './i18n';
 import { updateEvent } from './event-store';
+import { removeUnifiedPortalTiles } from './portal-link';
 import {
   buildAndPersistFinalReport,
   ensureReportBackup,
@@ -148,6 +149,35 @@ export interface EventResetResult {
   deletedByCollection: Partial<Record<EventSubcollection, number>>;
 }
 
+/**
+ * 終了処理専用の members チャンク削除。ドキュメントを消した分だけ、
+ * 共通ポータル（Push-taro ポータル）側のタイルも消すよう remove を送る
+ * （ベストエフォート: 失敗しても削除は進める。シークレット未設定の間は
+ * removeUnifiedPortalTiles が何もしない）。
+ * 日次リセットでは使わない（イベントが続く間はタイルを残し、再登録や
+ * バッジ同期で最新に合わせる）。
+ */
+async function drainMembersForFinalize(
+  collectionRef: FirebaseFirestore.CollectionReference,
+  eventId: string,
+  budget: number,
+): Promise<DrainResult> {
+  let deleted = 0;
+  while (deleted < budget) {
+    const limit = Math.min(DELETE_CHUNK_SIZE, budget - deleted);
+    const snap = await collectionRef.limit(limit).get();
+    if (snap.empty) return { deleted, exhausted: false };
+    const memberIds = snap.docs.map((doc) => doc.id);
+    const batch = db.batch();
+    snap.docs.forEach((doc) => batch.delete(doc.ref));
+    await batch.commit();
+    deleted += snap.size;
+    await removeUnifiedPortalTiles(memberIds, eventId);
+    if (snap.size < limit) return { deleted, exhausted: false };
+  }
+  return { deleted, exhausted: true };
+}
+
 async function executeClear(
   event: EventConfig,
   kind: 'daily' | 'finalize',
@@ -170,7 +200,9 @@ async function executeClear(
     const result =
       name === EVENT_SUBCOLLECTIONS.subscribers
         ? await drainSubscribers(ref, event.id, remainingBudget)
-        : await drainCollection(ref, remainingBudget);
+        : kind === 'finalize' && name === EVENT_SUBCOLLECTIONS.members
+          ? await drainMembersForFinalize(ref, event.id, remainingBudget)
+          : await drainCollection(ref, remainingBudget);
     deletedByCollection[name] = result.deleted;
     remainingBudget -= result.deleted;
     if (result.exhausted) completed = false;

@@ -5,6 +5,7 @@
 import { NextResponse } from 'next/server';
 import { memberIdFromRequest } from '@/lib/event-member-auth';
 import { getVisitorRegistrationStatus } from '@/lib/event-register';
+import { syncUnifiedPortalTile } from '@/lib/portal-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,5 +22,17 @@ export async function GET(
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
+
+  // 登録済みの来場者がイベントトップを開いたタイミングで、共通ポータルの
+  // バッジ数を最新に合わせる（数が変わったときだけ送り直される。
+  // 失敗しても状態確認自体は成立させる）。
+  if (result.registered) {
+    try {
+      await syncUnifiedPortalTile(eventId, auth.memberId);
+    } catch (error) {
+      console.warn('[portal-link] 共通ポータルのバッジ同期に失敗:', error);
+    }
+  }
+
   return NextResponse.json({ registered: result.registered });
 }
