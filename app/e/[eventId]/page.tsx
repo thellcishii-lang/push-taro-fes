@@ -29,6 +29,10 @@ import {
   type Locale,
 } from '@/lib/i18n';
 import { uiText } from '@/lib/ui-text';
+import {
+  buildUnifiedPortalSessionUrl,
+  memberIdForDeviceInBrowser,
+} from '@/lib/portal-link-shared';
 import { buildCouponGroups } from '@/lib/coupon-groups';
 import { QRCodeSVG } from 'qrcode.react';
 import { Html5Qrcode } from 'html5-qrcode';
@@ -251,6 +255,9 @@ export default function EventVisitorPage() {
   const [event, setEvent] = useState<PublicEvent | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');
   const [user, setUser] = useState<User | null>(null);
+  // ポータルボタンの行き先。本人キー（memberId）が導けるまではアプリ内
+  // ポータル、導けたら共通ポータル（Push-taro ポータル）のセッション発行へ。
+  const [portalUrl, setPortalUrl] = useState('/portal');
   const [locale, setLocale] = useState<Locale>('ja');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -337,6 +344,27 @@ export default function EventVisitorPage() {
   }, [eventId]);
 
   useEffect(() => onAuthStateChanged(auth, (u) => setUser(u)), []);
+
+  // 端末の識別子（uid）から本人キー（memberId）を導き、ポータルボタンの
+  // 行き先を共通ポータルへ切り替える（本家が共通会員へ紐付けて /portal
+  // へ戻す）。導けない間はアプリ内ポータルのまま。
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const memberId = await memberIdForDeviceInBrowser(user.uid);
+        if (!cancelled) {
+          setPortalUrl(buildUnifiedPortalSessionUrl(memberId));
+        }
+      } catch {
+        // 導けなければアプリ内ポータルのままにする
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   // 端末認証: 匿名認証でサインインし、端末の識別子（uid）を得る。
   useEffect(() => {
@@ -890,7 +918,7 @@ export default function EventVisitorPage() {
           </div>
         </div>
         <a
-          href="/portal"
+          href={portalUrl}
           style={{
             flexShrink: 0,
             marginTop: 4,
