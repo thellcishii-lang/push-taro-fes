@@ -30,6 +30,9 @@ export async function GET(
       channels: event.channels,
       venueMap: event.venueMap,
       pins: event.pins,
+      // ホーム画面アイコン・帯の表示名（来場者画面の帯とアイコン差し替えに使う）
+      appIconUrl: event.appIconUrl,
+      bandDisplayName: event.bandDisplayName,
     },
   });
 }

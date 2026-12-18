@@ -48,6 +48,13 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*')
         && request.resource.size < 5 * 1024 * 1024;
     }
+    // ホーム画面アイコン（events/{eventId}/app-icons/...）: サーバー
+    // （Admin SDK）がアップロードして公開 URL を返す。manifest /
+    // apple-touch-icon から読むため読み取りは公開、書き込みは
+    // サーバー経由のみ。
+    match /events/{eventId}/app-icons/{fileName} {
+      allow read: if true;
+    }
     match /{allPaths=**} {
       allow read, write: if false;
     }

@@ -6,11 +6,11 @@
  * なく Web アプリ（スタンドアローン）として開かれるために必要。
  * start_url / scope をそのイベントの来場者ページに絞り、名前には
  * イベント名を使う（複数のイベントを追加しても見分けられる）。
- * イベントが取れない場合は汎用名で返す（追加自体はできるようにする）。
+ * アイコンは主催者が設定した画像（event.appIconUrl）があれば
+ * それを指す。組み立ては lib/event-manifest.ts。
  */
 
-import { NextResponse } from 'next/server';
-import { getEvent } from '@/lib/event-store';
+import { eventManifestResponse } from '@/lib/event-manifest';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,34 +19,5 @@ export async function GET(
   { params }: { params: Promise<{ eventId: string }> }
 ) {
   const { eventId } = await params;
-  let eventName = '';
-  try {
-    const event = await getEvent(eventId);
-    if (event) eventName = event.name;
-  } catch {
-    // 名前が取れなくても manifest 自体は返す
-  }
-
-  const pagePath = `/e/${eventId}`;
-  const manifest = {
-    name: eventName ? `${eventName}｜Push-taro FES` : 'Push-taro FES',
-    short_name: eventName || 'FES',
-    id: pagePath,
-    start_url: pagePath,
-    scope: pagePath,
-    display: 'standalone',
-    background_color: '#ffffff',
-    theme_color: '#0e7fc4',
-    icons: [
-      { src: '/icon-192x192.png', sizes: '192x192', type: 'image/png' },
-      { src: '/icon-512x512.png', sizes: '512x512', type: 'image/png' },
-    ],
-  };
-
-  return NextResponse.json(manifest, {
-    headers: {
-      'Content-Type': 'application/manifest+json',
-      'Cache-Control': 'no-cache, no-store, must-revalidate',
-    },
-  });
+  return eventManifestResponse(eventId);
 }
