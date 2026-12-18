@@ -27,6 +27,20 @@ import {
   type Locale,
 } from './i18n';
 import { translateText } from './translate';
+import { eventVisitorUrl, resolveAppOrigin } from './app-origin';
+
+/**
+ * プッシュ通知のタップ先 URL とアイコン URL。
+ * 飛び先は登録用 QR と同じ来場者ページ（resolveAppOrigin 基準）。
+ * 環境変数 NEXT_PUBLIC_APP_URL には依存しない（未設定時に
+ * localhost へ倒れる事故を防ぐため）。
+ */
+export function pushLinkUrls(eventId: string): { targetUrl: string; iconUrl: string } {
+  return {
+    targetUrl: eventVisitorUrl(eventId),
+    iconUrl: new URL('/icon-192x192.png', resolveAppOrigin()).toString(),
+  };
+}
 
 export const EVENT_CAMPAIGNS_COLLECTION = 'campaigns';
 
@@ -438,9 +452,7 @@ export async function executeCampaign(
 
   try {
     const sentCount = await countSubscribers(eventId);
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-    const targetUrl = new URL(`/e/${eventId}`, baseUrl).toString();
-    const iconUrl = new URL('/icon-192x192.png', baseUrl).toString();
+    const { targetUrl, iconUrl } = pushLinkUrls(eventId);
 
     // 言語ごとに、その言語の文面をその言語のトピックへ送る。
     // 一部の言語だけ失敗しても、送れた言語があれば配信自体は成立とする。
