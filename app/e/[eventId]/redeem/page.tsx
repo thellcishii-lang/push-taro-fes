@@ -41,6 +41,7 @@ import { exhibitorSessionScope } from '@/lib/exhibitor-session-uid';
 import PasswordInput from '@/components/PasswordInput';
 import { ChatOverlay } from '@/components/ChatOverlay';
 import ExhibitorAiKeySection from '@/components/ExhibitorAiKeySection';
+import { redeemAiText } from '@/lib/redeem-ai-text';
 import { syncAppBadge } from '@/lib/app-badge';
 
 interface Exhibitor {
@@ -935,7 +936,7 @@ export default function ExhibitorRedeemPage() {
           })}
           <section style={{ ...cardStyle, padding: 16, marginTop: 16 }}>
             <h2 style={{ fontSize: 16, fontWeight: 800, margin: 0 }}>
-              {redeemText(locale, 'aiKeySectionTitle')}
+              {redeemAiText(locale, 'aiKeySectionTitle')}
             </h2>
             <ExhibitorAiKeySection
               eventId={eventId}
