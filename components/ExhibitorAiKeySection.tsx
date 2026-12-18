@@ -7,7 +7,7 @@
 // 固定文は lib/ui-text.ts の REDEEM_TEXT（本人の言語で出す）。
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Locale } from '@/lib/i18n';
-import { redeemText } from '@/lib/ui-text';
+import { redeemAiText } from '@/lib/redeem-ai-text';
 import { buildExhibitorAiConnectionMessage } from '@/lib/exhibitor-ai-guide';
 
 type CallApi = (path: string, init?: RequestInit) => Promise<unknown>;
@@ -110,7 +110,7 @@ export default function ExhibitorAiKeySection({
       setKeys(Array.isArray(data.keys) ? data.keys : []);
     } catch {
       setKeys(null);
-      setError(redeemText(locale, 'aiKeyLoadFailed'));
+      setError(redeemAiText(locale, 'aiKeyLoadFailed'));
     }
   }, [callApi, eventId, locale]);
 
@@ -145,7 +145,7 @@ export default function ExhibitorAiKeySection({
       setError(
         e instanceof Error
           ? e.message
-          : redeemText(locale, 'aiKeyIssueFailed'),
+          : redeemAiText(locale, 'aiKeyIssueFailed'),
       );
     } finally {
       setBusy(false);
@@ -170,18 +170,18 @@ export default function ExhibitorAiKeySection({
   return (
     <div style={{ marginTop: 4 }}>
       <p style={{ fontSize: 13, color: '#475569', lineHeight: 1.7, margin: 0 }}>
-        {redeemText(locale, 'aiKeySectionNote')}
+        {redeemAiText(locale, 'aiKeySectionNote')}
       </p>
 
       <label
         style={{ display: 'block', fontSize: 13, fontWeight: 600, marginTop: 14 }}
       >
-        {redeemText(locale, 'aiKeyLabelLabel')}
+        {redeemAiText(locale, 'aiKeyLabelLabel')}
         <input
           style={inputStyle}
           value={label}
           maxLength={40}
-          placeholder={redeemText(locale, 'aiKeyLabelPlaceholder')}
+          placeholder={redeemAiText(locale, 'aiKeyLabelPlaceholder')}
           onChange={(e) => setLabel(e.target.value)}
         />
       </label>
@@ -204,16 +204,16 @@ export default function ExhibitorAiKeySection({
           opacity: busy ? 0.6 : 1,
         }}
       >
-        {redeemText(locale, 'aiKeyIssueButton')}
+        {redeemAiText(locale, 'aiKeyIssueButton')}
       </button>
 
       {issuedMessage && (
         <div style={{ marginTop: 14 }}>
           <p style={{ fontSize: 13, fontWeight: 700, margin: 0 }}>
-            {redeemText(locale, 'aiKeyConnectionLabel')}
+            {redeemAiText(locale, 'aiKeyConnectionLabel')}
           </p>
           <p style={{ fontSize: 12.5, color: '#b45309', margin: '6px 0 0' }}>
-            {redeemText(locale, 'aiKeyIssuedNote')}
+            {redeemAiText(locale, 'aiKeyIssuedNote')}
           </p>
           <textarea
             ref={messageRef}
@@ -245,7 +245,7 @@ export default function ExhibitorAiKeySection({
               cursor: 'pointer',
             }}
           >
-            {redeemText(
+            {redeemAiText(
               locale,
               copied ? 'aiKeyCopiedLabel' : 'aiKeyCopyAllButton',
             )}
@@ -260,7 +260,7 @@ export default function ExhibitorAiKeySection({
       <div style={{ marginTop: 16 }}>
         {keys === null ? null : keys.length === 0 ? (
           <p style={{ fontSize: 13, color: '#64748b', margin: 0 }}>
-            {redeemText(locale, 'aiKeyListEmpty')}
+            {redeemAiText(locale, 'aiKeyListEmpty')}
           </p>
         ) : (
           keys.map((key) => (
@@ -279,12 +279,12 @@ export default function ExhibitorAiKeySection({
             >
               <div style={{ flex: 1, minWidth: 0 }}>
                 <p style={{ fontSize: 13.5, fontWeight: 700, margin: 0 }}>
-                  {key.label || redeemText(locale, 'aiKeyUntitledLabel')}
+                  {key.label || redeemAiText(locale, 'aiKeyUntitledLabel')}
                 </p>
                 <p style={{ fontSize: 12, color: '#64748b', margin: '2px 0 0' }}>
                   {formatDateTime(key.createdAt, locale)}
                   {key.lastUsedAt
-                    ? ` · ${redeemText(locale, 'aiKeyLastUsedLabel')}: ${formatDateTime(key.lastUsedAt, locale)}`
+                    ? ` · ${redeemAiText(locale, 'aiKeyLastUsedLabel')}: ${formatDateTime(key.lastUsedAt, locale)}`
                     : ''}
                 </p>
               </div>
@@ -299,7 +299,7 @@ export default function ExhibitorAiKeySection({
                   flexShrink: 0,
                 }}
               >
-                {redeemText(
+                {redeemAiText(
                   locale,
                   key.revoked ? 'aiKeyRevokedLabel' : 'aiKeyActiveLabel',
                 )}
@@ -321,7 +321,7 @@ export default function ExhibitorAiKeySection({
                     flexShrink: 0,
                   }}
                 >
-                  {redeemText(locale, 'aiKeyRevokeButton')}
+                  {redeemAiText(locale, 'aiKeyRevokeButton')}
                 </button>
               )}
             </div>
