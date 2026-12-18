@@ -8,10 +8,11 @@
 // 画面の固定文は4言語辞書（lib/ui-text.ts）で切り替える。初期表示は
 // イベントのデフォルト言語、本人が切り替えたらその選択が優先される。
 // 画面構成: 上部にタイル列（タイムテーブル→会場マップ→取得済み
-// クーポン→カタログ→お知らせ→入場用QR→チャンネル→案内PDF→
-// リンク→言語）を置き、タイルを押すと中身が下に展開する
-// （アコーディオン式、同時に開けるのは1つだけ。組み立ては
-// lib/visitor-tiles.ts）。クーポンカタログの中身は出店者ごとの
+// クーポン→カタログ→お知らせ→チャット→入場用QR→チャンネル→
+// 案内PDF→リンク→言語）を置き、セクションタイルを押すと中身が
+// 下に展開する（アコーディオン式、同時に開けるのは1つだけ。
+// 組み立ては lib/visitor-tiles.ts）。チャットタイルとフローティング
+// ボタンはチャットオーバーレイを開く。クーポンカタログの中身は出店者ごとの
 // アコーディオン（100件あっても縦に伸びないように）。
 // 取得状態は画面を開いている間15秒ごと＋タブ復帰時に再取得し、
 // 消込が手動リロードなしで「使用済み」に切り替わるようにしている。
@@ -42,6 +43,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { VenueMap, type VenueMapLocation } from '@/components/VenueMap';
 import { VisitorAuthenticatorLink } from '@/components/VisitorAuthenticatorLink';
+import { ChatOverlay } from '@/components/ChatOverlay';
+import { syncAppBadge } from '@/lib/app-badge';
 import { useEventHomeIcon } from '@/components/EventHomeIcon';
 import { resolveBandDisplayName } from '@/lib/event';
 import {
@@ -73,6 +76,8 @@ interface PublicEvent {
   venueMap?: { lat: number; lng: number; zoom: number } | null;
   /** 会場マップのピン */
   pins?: Array<{ id: string; label: string; lat: number; lng: number }>;
+  /** チャットボタンを出すかどうか（マスター・表示・機能の合成） */
+  chatVisible?: boolean;
   /** ホーム画面アイコンの画像 URL。未設定は null */
   appIconUrl?: string | null;
   /** 来場者トップの表示名。未設定は null（イベント名が出る） */
@@ -384,6 +389,9 @@ export default function EventVisitorPage() {
   const qrScannerRef = useRef<Html5Qrcode | null>(null);
   // カタログで展開中の出店者グループ（検索中は全グループ展開扱い）
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
+  // チャット（登録済み＋チャット表示オンのときだけ入口を出す）
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
   // タイルで開閉するセクション。アコーディオン式で、同時に開けるのは
   // 1つだけ（別のタイルを押すと今開いているものが閉じる）。既定は
   // すべて閉じた状態。
@@ -933,6 +941,29 @@ export default function EventVisitorPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, phase, eventId, locale]);
 
+  // チャットの未読数（登録済みのときだけ。閉じた直後も読み直す）。
+  // ホーム画面アイコンのバッジも未読数に合わせる（lib/app-badge.ts）。
+  const loadChatUnread = useCallback(async () => {
+    if (!user || phase !== 'done' || !event?.chatVisible) return;
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch(`/api/events/${eventId}/chat`, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      const unread = Number(data.totalUnread ?? 0);
+      setChatUnread(Number.isFinite(unread) ? unread : 0);
+      syncAppBadge(Number.isFinite(unread) ? unread : 0);
+    } catch {
+      // 未読の取得失敗は静かに（画面は止めない）
+    }
+  }, [user, phase, event?.chatVisible, eventId]);
+
+  useEffect(() => {
+    void loadChatUnread();
+  }, [loadChatUnread]);
+
   const handleClaim = async (couponId: string) => {
     if (!user) return;
     setBusy(true);
@@ -1001,7 +1032,8 @@ export default function EventVisitorPage() {
   // 会員向けセクションは、従来どおりログイン済みで登録中・登録完了の
   // ときだけ出す。タイムテーブル・マップ・案内PDF・主催者リンク・
   // 言語は登録前から見える。チャンネルは登録後の変更用タイルで、
-  // 登録時の選択は登録カードの中に残す。
+  // 登録時の選択は登録カードの中に残す。チャットはフローティング
+  // ボタンと同じ条件（登録完了＋表示オン）。
   const tiles = buildVisitorTiles({
     memberVisible: Boolean(user && (phase === 'register' || phase === 'done')),
     timetableCount: ttEntries.length,
@@ -1009,6 +1041,8 @@ export default function EventVisitorPage() {
     myClaimsCount: myClaims.length,
     couponsCount: coupons.length,
     noticesCount: notices.length,
+    chatAvailable: Boolean(phase === 'done' && event.chatVisible),
+    chatUnreadCount: chatUnread,
     admissionQrEnabled: event.admissionQrEnabled,
     admissionQrStored: admissionQr?.stored === true,
     channelsAvailable: Boolean(
@@ -1038,12 +1072,16 @@ export default function EventVisitorPage() {
     </div>
   );
 
-  // タイルの補助行の文言（件数・選択数・保存状態＋開閉の向き）。
+  // タイルの補助行の文言（件数・未読・選択数・保存状態＋開閉の向き）。
   const tileMetaText = (tile: VisitorTile): string => {
     const arrow = openSection === tile.id ? '▾' : '▸';
     switch (tile.meta.type) {
       case 'count':
         return `${uiText(locale, 'itemsCount', { count: String(tile.meta.count) })} ${arrow}`;
+      case 'unread':
+        return tile.meta.count > 0
+          ? `${uiText(locale, 'itemsCount', { count: String(tile.meta.count) })} ›`
+          : '›';
       case 'selected':
         return `${uiText(locale, 'channelsSelectedCount', { count: String(tile.meta.count) })} ${arrow}`;
       case 'qrStored':
@@ -1145,9 +1183,10 @@ export default function EventVisitorPage() {
       {/* 上部の入口・セクションはすべて2列タイルで並べる（EVENT の
           タイル完成形を移植）。セクションタイルを押すと中身がタイル列の
           下（会員向けは下の会員セクション内）に展開する。アコーディオン
-          式で同時に開けるのは1つだけ、開いたタイルは濃くなる。タイルが
-          1つだけのときは1列にして幅いっぱいにする。言語の切り替えは
-          タイル列の「言語」タイルに移した。 */}
+          式で同時に開けるのは1つだけ、開いたタイルは濃くなる。チャット
+          タイルはチャットオーバーレイを開く。タイルが1つだけのときは
+          1列にして幅いっぱいにする。言語の切り替えはタイル列の
+          「言語」タイルに移した。 */}
       {tiles.length > 0 && (
         <section
           style={{
@@ -1155,27 +1194,58 @@ export default function EventVisitorPage() {
             ...(tiles.length === 1 ? { gridTemplateColumns: '1fr' } : {}),
           }}
         >
-          {tiles.map((tile) => (
-            <button
-              key={tile.id}
-              type="button"
-              onClick={() => toggleSection(tile.id)}
-              aria-expanded={openSection === tile.id}
-              style={openSection === tile.id ? topTileOpenStyle : topTileStyle}
-            >
-              <span style={topTileIconStyle}>{tile.icon}</span>
-              <span>{uiText(locale, tile.labelKey)}</span>
-              <span
-                style={
-                  openSection === tile.id
-                    ? sectionTileOpenMetaStyle
-                    : sectionTileMetaStyle
-                }
+          {tiles.map((tile) =>
+            tile.kind === 'action' ? (
+              <button
+                key={tile.id}
+                type="button"
+                onClick={() => setChatOpen(true)}
+                style={topTileStyle}
               >
-                {tileMetaText(tile)}
-              </span>
-            </button>
-          ))}
+                <span style={topTileIconStyle}>{tile.icon}</span>
+                <span>{uiText(locale, tile.labelKey)}</span>
+                <span style={sectionTileMetaStyle}>{tileMetaText(tile)}</span>
+                {tile.id === 'chat' && chatUnread > 0 && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: 8,
+                      right: 8,
+                      backgroundColor: '#dc2626',
+                      color: '#fff',
+                      fontSize: 12,
+                      fontWeight: 800,
+                      borderRadius: 999,
+                      padding: '2px 7px',
+                      boxShadow: '0 2px 6px rgba(220, 38, 38, 0.45)',
+                    }}
+                  >
+                    {chatUnread}
+                  </span>
+                )}
+              </button>
+            ) : (
+              <button
+                key={tile.id}
+                type="button"
+                onClick={() => toggleSection(tile.id)}
+                aria-expanded={openSection === tile.id}
+                style={openSection === tile.id ? topTileOpenStyle : topTileStyle}
+              >
+                <span style={topTileIconStyle}>{tile.icon}</span>
+                <span>{uiText(locale, tile.labelKey)}</span>
+                <span
+                  style={
+                    openSection === tile.id
+                      ? sectionTileOpenMetaStyle
+                      : sectionTileMetaStyle
+                  }
+                >
+                  {tileMetaText(tile)}
+                </span>
+              </button>
+            ),
+          )}
         </section>
       )}
 
@@ -2396,6 +2466,61 @@ export default function EventVisitorPage() {
             </div>
           </div>
         </div>
+      )}
+      {phase === 'done' && event?.chatVisible && (
+        <button
+          type="button"
+          onClick={() => setChatOpen(true)}
+          aria-label={uiText(locale, 'chatTitle')}
+          style={{
+            position: 'fixed',
+            right: 16,
+            bottom: 88,
+            zIndex: 40,
+            width: 58,
+            height: 58,
+            borderRadius: '50%',
+            border: 'none',
+            backgroundColor: VIOLET,
+            color: '#ffffff',
+            fontSize: 24,
+            cursor: 'pointer',
+            boxShadow: '0 8px 22px rgba(14, 127, 196, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          💬
+          {chatUnread > 0 && (
+            <span
+              style={{
+                position: 'absolute',
+                top: -4,
+                right: -4,
+                backgroundColor: '#dc2626',
+                color: '#fff',
+                fontSize: 12,
+                fontWeight: 800,
+                borderRadius: 999,
+                padding: '2px 7px',
+                boxShadow: '0 2px 6px rgba(220, 38, 38, 0.45)',
+              }}
+            >
+              {chatUnread}
+            </span>
+          )}
+        </button>
+      )}
+      {chatOpen && (
+        <ChatOverlay
+          locale={locale}
+          url={`/e/${eventId}/chat`}
+          onClose={() => {
+            setChatOpen(false);
+            void loadChatUnread();
+          }}
+        />
       )}
     </main>
   );
