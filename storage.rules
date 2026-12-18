@@ -55,6 +55,13 @@ service firebase.storage {
     match /events/{eventId}/chat-images/{fileName} {
       allow read: if true;
     }
+    // 自分専用AIの画像アップロード（events/{eventId}/ai-uploads/...）:
+    // サーバー（Admin SDK）がアップロードして公開 URL を返す。
+    // プロフィールのアイコン等として表示するため読み取りは公開、
+    // 書き込みはサーバー経由のみ。
+    match /events/{eventId}/ai-uploads/{fileName} {
+      allow read: if true;
+    }
     // ホーム画面アイコン（events/{eventId}/app-icons/...）: サーバー
     // （Admin SDK）がアップロードして公開 URL を返す。manifest /
     // apple-touch-icon から読むため読み取りは公開、書き込みは
