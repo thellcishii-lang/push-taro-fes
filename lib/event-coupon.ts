@@ -37,6 +37,32 @@ export interface EventExhibitor {
   hasAccessCode: boolean;
   /** 表示言語（個人の選択）。未設定ならイベントのデフォルト言語 */
   lang: Locale;
+  /**
+   * 出店者課金オプションの未払い確定による掲載停止フラグ。
+   * ドキュメントのトップレベル項目 `billingSuspended` で管理する。
+   * 未設定（undefined）の旧ドキュメントは停止でない扱い。
+   * FES には出店者課金が無いため通常は常に false で、チャットの
+   * ルートが「停止中の店をチャットに出さない」判定にだけ読む。
+   * 停止中でも出店者ログイン・取得済みクーポンの消込は止めない。
+   */
+  billingSuspended: boolean;
+  /**
+   * チャット用のひとこと（LINE のステータスメッセージ相当）。
+   * トーク一覧でこの店の行に出す。出店者本人がチャット画面で書く。
+   * 未設定（旧ドキュメント）は空文字。
+   */
+  chatComment: string;
+  /**
+   * チャットアイコン画像 URL。チャットでこの店の発言やトーク一覧の
+   * 行に相手へ出す。未設定（旧ドキュメント）は null で、表示側は
+   * 既定の絵文字（🏪）に倒す。
+   */
+  chatIconUrl: string | null;
+  /**
+   * 有料モード時のチャット有効化フラグ（chatActive）。出店者本人が
+   * チャット画面で有効化する（支払いの記録は出店者課金の既存フロー）。
+   */
+  chatActive: boolean;
 }
 
 function mapExhibitor(
@@ -51,6 +77,18 @@ function mapExhibitor(
     hasAccessCode:
       typeof data.accessCode === 'string' && data.accessCode.length > 0,
     lang: normalizeLocale(data.lang),
+    billingSuspended: data.billingSuspended === true,
+    chatComment:
+      typeof data.chatComment === 'string'
+        ? data.chatComment.trim().replace(/\s*\n\s*/g, ' ').slice(0, 60)
+        : '',
+    chatIconUrl:
+      typeof data.chatIconUrl === 'string' &&
+      data.chatIconUrl.startsWith('https://') &&
+      data.chatIconUrl.length <= 2048
+        ? data.chatIconUrl
+        : null,
+    chatActive: data.chatActive === true,
   };
 }
 
@@ -147,6 +185,39 @@ function couponsRef(eventId: string) {
 
 // ─── 出店者 ───
 
+/**
+ * 出店者のチャット用プロフィール（ひとこと・アイコン）を保存する。
+ * 渡された項目だけを書き換える。検証は呼び出し側（API）で行う前提で、
+ * ここでは保存形へ寄せるだけ（ひとことは改行除去＋上限、アイコンは
+ * https のみ。それ以外は null）。
+ */
+export async function updateExhibitorChatProfile(
+  eventId: string,
+  exhibitorId: string,
+  patch: { chatComment?: string; chatIconUrl?: string | null },
+): Promise<void> {
+  const update: Record<string, unknown> = {};
+  if (patch.chatComment !== undefined) {
+    update.chatComment = patch.chatComment
+      .trim()
+      .replace(/\s*\n\s*/g, ' ')
+      .slice(0, 60);
+  }
+  if (patch.chatIconUrl !== undefined) {
+    update.chatIconUrl =
+      patch.chatIconUrl &&
+      patch.chatIconUrl.startsWith('https://') &&
+      patch.chatIconUrl.length <= 2048
+        ? patch.chatIconUrl
+        : null;
+  }
+  if (Object.keys(update).length === 0) return;
+  await eventRef(eventId)
+    .collection(EVENT_EXHIBITORS_COLLECTION)
+    .doc(exhibitorId)
+    .update(update);
+}
+
 /** 出店者の表示言語（個人の選択）を保存する。 */
 export async function updateExhibitorLanguage(
   eventId: string,
@@ -175,6 +246,10 @@ export async function createExhibitor(
     email,
     hasAccessCode: false,
     lang: resolveLocale(input.lang, event?.defaultLocale),
+    billingSuspended: false,
+    chatComment: '',
+    chatIconUrl: null,
+    chatActive: false,
   };
   // hasAccessCode はドキュメントの accessCode フィールドから導く表示用の値で、
   // 保存するのは実フィールド（email / lang）だけ。

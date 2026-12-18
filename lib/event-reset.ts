@@ -28,6 +28,17 @@ import {
   snapshotDailyStats,
 } from './event-report';
 import { trySendFinalReportEmail } from './event-report-send';
+import {
+  CHAT_PROFILES_COLLECTION,
+  CHAT_RATE_LIMITS_COLLECTION,
+  CHAT_THREADS_COLLECTION,
+  OPEN_CHAT_MESSAGES_COLLECTION,
+} from './event-chat';
+import { archivePortalLinkedEventChats } from './portal-chat-archive';
+import {
+  AI_CHAT_KEYS_COLLECTION,
+  AI_CHAT_RATE_LIMITS_COLLECTION,
+} from './chat-ai-key';
 
 export { EVENT_SUBCOLLECTIONS };
 export type { EventSubcollection };
@@ -79,6 +90,45 @@ async function drainCollection(
     const batch = db.batch();
     snap.docs.forEach((doc) => batch.delete(doc.ref));
     await batch.commit();
+    deleted += snap.size;
+    if (snap.size < limit) return { deleted, exhausted: false };
+  }
+  return { deleted, exhausted: true };
+}
+
+/**
+ * チャットのスレッドを配下の発言ごとチャンク削除する。
+ * スレッドドキュメントの削除だけでは messages サブコレクションが
+ * 残るため、recursiveDelete で配下ごと消す（無い環境ではドキュメント
+ * 削除に倒す）。件数はスレッド数で数える。
+ */
+async function drainChatThreads(
+  eventId: string,
+  budget: number,
+): Promise<DrainResult> {
+  const ref = db
+    .collection('events')
+    .doc(eventId)
+    .collection(CHAT_THREADS_COLLECTION);
+  let deleted = 0;
+  while (deleted < budget) {
+    const limit = Math.min(DELETE_CHUNK_SIZE, budget - deleted);
+    const snap = await ref.limit(limit).get();
+    if (snap.empty) return { deleted, exhausted: false };
+    const recursiveDelete = (
+      db as unknown as {
+        recursiveDelete?: (
+          ref: FirebaseFirestore.DocumentReference,
+        ) => Promise<void>;
+      }
+    ).recursiveDelete;
+    for (const doc of snap.docs) {
+      if (recursiveDelete) {
+        await recursiveDelete(doc.ref);
+      } else {
+        await doc.ref.delete();
+      }
+    }
     deleted += snap.size;
     if (snap.size < limit) return { deleted, exhausted: false };
   }
@@ -147,6 +197,13 @@ export interface EventResetResult {
   /** 全対象を消し終えたかどうか。false の場合は次の tick で継続される */
   completed: boolean;
   deletedByCollection: Partial<Record<EventSubcollection, number>>;
+  /** 消したチャット件数（スレッド＋オープンチャット発言＋プロフィール等）。 */
+  deletedChatCount?: number;
+  /**
+   * 終了処理で消さずにポータルへ残した問い合わせチャット数
+   * （終了処理のときだけ。詳細は lib/portal-chat-archive.ts）。
+   */
+  archivedChatCount?: number;
 }
 
 /**
@@ -208,7 +265,86 @@ async function executeClear(
     if (result.exhausted) completed = false;
   }
 
-  return { eventId: event.id, kind, completed, deletedByCollection };
+  // チャット（スレッド＋配下の発言、オープンチャットの発言、
+  // プロフィール、投稿レート制限）は来場者の端末キーに紐づく
+  // データなので、端末情報を消すタイミング（終了処理と full-daily の
+  // 日次リセット）で一緒に消す。keep-phones では端末情報が残るため
+  // 会話も残す（memberId は端末 uid のハッシュで、再登録しても
+  // 同じ会話に戻れる）。
+  // ただし終了処理では、消す前にポータル連携済みの本人の問い合わせ
+  // チャットだけは消さずに保持する（チャットはポータルに残す決定。
+  // lib/portal-chat-archive.ts）。保持が終わっていない間はスレッドを
+  // 消し始めない（消してからでは保持できないため）。日次リセットは
+  // 従来どおり保持しない（対象はイベント終了時のみ）。
+  // チャット用 AI キーは終了処理のときだけ消す（日次では残す）。
+  // お客さん同士のチャットと友達関係（memberChatThreads /
+  // memberFriendships 等）はポータル側のトップレベルデータで、
+  // イベントの日次リセット・終了処理の対象外（EVENT と同じ）。
+  let deletedChatCount = 0;
+  let archivedChatCount = 0;
+  const shouldWipeChat =
+    kind === 'finalize' || event.resetMode === 'full-daily';
+  if (shouldWipeChat) {
+    let archiveSettled = true;
+    if (kind === 'finalize') {
+      if (remainingBudget <= 0) {
+        completed = false;
+        archiveSettled = false;
+      } else {
+        const archiveResult = await archivePortalLinkedEventChats(
+          event,
+          remainingBudget,
+        );
+        archivedChatCount = archiveResult.archived;
+        remainingBudget -= archiveResult.archived;
+        if (archiveResult.exhausted) {
+          completed = false;
+          archiveSettled = false;
+        }
+      }
+    }
+    if (archiveSettled) {
+      const chatCollections = [
+        OPEN_CHAT_MESSAGES_COLLECTION,
+        CHAT_PROFILES_COLLECTION,
+        CHAT_RATE_LIMITS_COLLECTION,
+        ...(kind === 'finalize'
+          ? [AI_CHAT_KEYS_COLLECTION, AI_CHAT_RATE_LIMITS_COLLECTION]
+          : []),
+      ];
+      if (remainingBudget <= 0) {
+        completed = false;
+      } else {
+        const threadsResult = await drainChatThreads(
+          event.id,
+          remainingBudget,
+        );
+        deletedChatCount += threadsResult.deleted;
+        remainingBudget -= threadsResult.deleted;
+        if (threadsResult.exhausted) completed = false;
+      }
+      for (const name of chatCollections) {
+        if (remainingBudget <= 0) {
+          completed = false;
+          break;
+        }
+        const ref = db.collection('events').doc(event.id).collection(name);
+        const result = await drainCollection(ref, remainingBudget);
+        deletedChatCount += result.deleted;
+        remainingBudget -= result.deleted;
+        if (result.exhausted) completed = false;
+      }
+    }
+  }
+
+  return {
+    eventId: event.id,
+    kind,
+    completed,
+    deletedByCollection,
+    deletedChatCount,
+    archivedChatCount,
+  };
 }
 
 /**
