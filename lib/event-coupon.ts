@@ -473,6 +473,109 @@ export function tallyClaimsByCoupon(
 /** 1出店者分の取得・消込件数をクーポンごとに返す（出店者画面の件数表示用）。
  * claims ドキュメントは exhibitorId を保持するので、その出店者の分だけを
  * 1クエリで読み、他社の記録には触れない。 */
+/**
+ * クーポンの内容変更（タイトル・説明・キーワード・公開状態）。
+ * 公開状態（active）は主催者の担当で、指定した場合だけ変える
+ * （出店者の自分専用キー経路は active を渡さないため従来どおり
+ * 変わらない。AI編集 E5 で主催者側の切り替えを開く）。
+ * 変更した項目の翻訳は作り直す
+ * （翻訳に失敗したら空マップで原文表示にフォールバック）。
+ * 対象が無ければ null。
+ */
+export async function updateCoupon(
+  eventId: string,
+  couponId: string,
+  input: {
+    title?: string;
+    description?: string;
+    keywords?: string[];
+    active?: boolean;
+  },
+): Promise<EventCoupon | null> {
+  const ref = couponsRef(eventId).doc(couponId);
+  const snap = await ref.get();
+  if (!snap.exists) return null;
+  const update: Record<string, unknown> = {};
+  if (input.title !== undefined) {
+    const title = input.title.trim();
+    if (!title) throw new Error('クーポンのタイトルが必要です');
+    update.title = title;
+    update.titleI18n = await translateText(title);
+  }
+  if (input.description !== undefined) {
+    const description = input.description.trim();
+    update.description = description;
+    update.descriptionI18n = await translateText(description);
+  }
+  if (input.keywords !== undefined) {
+    update.keywords = input.keywords.map((k) => k.trim()).filter(Boolean);
+  }
+  if (input.active !== undefined) {
+    update.active = input.active;
+  }
+  if (Object.keys(update).length > 0) {
+    await ref.update(update);
+  }
+  return getCoupon(eventId, couponId);
+}
+
+/** クーポン削除の可否判定（純粋関数）。取得記録が残るものは履歴保護で残す。 */
+export function evaluateCouponDeletion(counts: {
+  claimedCount: number;
+  redeemedCount: number;
+}): { deletable: true } | { deletable: false } {
+  return counts.claimedCount > 0 ? { deletable: false } : { deletable: true };
+}
+
+/** 1クーポン分の取得・消込件数（削除判定用）。 */
+export async function countClaimsForCoupon(
+  eventId: string,
+  couponId: string,
+): Promise<{ claimedCount: number; redeemedCount: number }> {
+  const snap = await eventRef(eventId)
+    .collection(EVENT_SUBCOLLECTIONS.claims)
+    .where('couponId', '==', couponId)
+    .get();
+  let redeemedCount = 0;
+  for (const doc of snap.docs) {
+    if (doc.data().status === 'redeemed') redeemedCount += 1;
+  }
+  return { claimedCount: snap.size, redeemedCount };
+}
+
+export type DeleteCouponResult =
+  | { ok: true; coupon: EventCoupon }
+  | { ok: false; reason: 'not-found' }
+  | {
+      ok: false;
+      reason: 'has-claims';
+      coupon: EventCoupon;
+      claimedCount: number;
+      redeemedCount: number;
+    };
+
+/**
+ * クーポンを削除する。来場者の取得記録が残っているクーポンは
+ * 履歴保護のため削除できない（表示を止める場合は主催者が
+ * 非公開化する）。
+ */
+export async function deleteCoupon(
+  eventId: string,
+  couponId: string,
+): Promise<DeleteCouponResult> {
+  const coupon = await getCoupon(eventId, couponId);
+  if (!coupon) return { ok: false, reason: 'not-found' };
+  const counts = await countClaimsForCoupon(eventId, couponId);
+  if (!evaluateCouponDeletion(counts).deletable) {
+    return { ok: false, reason: 'has-claims', coupon, ...counts };
+  }
+  await couponsRef(eventId).doc(couponId).delete();
+  return { ok: true, coupon };
+}
+
+// ─── 取得 ───
+
+
 export async function countClaimsByExhibitor(
   eventId: string,
   exhibitorId: string,
