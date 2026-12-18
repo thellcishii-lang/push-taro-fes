@@ -37,6 +37,7 @@ import { buildCouponGroups } from '@/lib/coupon-groups';
 import { QRCodeSVG } from 'qrcode.react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { VenueMap, type VenueMapLocation } from '@/components/VenueMap';
+import { VisitorAuthenticatorLink } from '@/components/VisitorAuthenticatorLink';
 
 interface PublicEventLink {
   title: string;
@@ -1245,6 +1246,16 @@ export default function EventVisitorPage() {
             </div>
           )}
         </section>
+      )}
+
+      {/* 機種変更にそなえる Authenticator 連携の入口。登録前でも出すため、
+          新しい端末（未登録）でも引き継ぎの入口に届く。連携は任意で、
+          登録フローには干渉しない。 */}
+      {(phase === 'register' || phase === 'done') && (
+        <VisitorAuthenticatorLink
+          locale={locale}
+          mode={phase === 'done' ? 'registered' : 'unregistered'}
+        />
       )}
 
       {phase === 'done' && (
