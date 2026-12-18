@@ -3,6 +3,10 @@
 // 既存の店舗向け API（coupon-history 等）と同じ方式:
 // Authorization: Bearer <Firebase IDトークン> を検証して uid を返す。
 import { authAdmin } from './firebase-admin';
+import {
+  consumeExhibitorAiKeyQuota,
+  findExhibitorAiKey,
+} from './exhibitor-ai-key';
 import { exhibitorSessionUid } from './exhibitor-access';
 
 export async function getUidFromRequest(
@@ -64,6 +68,7 @@ export async function getRequestAuth(
 import { NextResponse } from 'next/server';
 import { EventConfig } from './event';
 import { getEvent } from './event-store';
+import { getExhibitor, type EventExhibitor } from './event-coupon';
 import { findOrganizerByOwnerUid, shouldBlockForPasswordChange } from './organizers';
 
 /**
@@ -110,4 +115,109 @@ export async function requireEventOwner(
   const block = await passwordChangeBlock(uid);
   if (block) return { error: block };
   return { uid, event };
+}
+
+export async function requireExhibitorAiKey(
+  request: Request,
+): Promise<
+  | {
+      keyId: string;
+      keyLabel: string;
+      eventId: string;
+      event: EventConfig;
+      exhibitor: EventExhibitor;
+    }
+  | { error: NextResponse }
+> {
+  const resolved = await findExhibitorAiKey(request.headers.get('X-AI-Key'));
+  if (!resolved) {
+    return {
+      error: NextResponse.json(
+        {
+          error:
+            'キーが正しくありません。キーが失効している可能性があるため、出店者画面（消込画面）のAI連携でキーの状態を確認してください。',
+        },
+        { status: 401 },
+      ),
+    };
+  }
+  const event = await getEvent(resolved.eventId);
+  const exhibitor = event
+    ? await getExhibitor(resolved.eventId, resolved.exhibitorId)
+    : null;
+  if (!event || !exhibitor) {
+    return {
+      error: NextResponse.json(
+        {
+          error:
+            'このキーの出店者が見つかりません。出店者画面（消込画面）のAI連携でキーを発行し直してください。',
+        },
+        { status: 401 },
+      ),
+    };
+  }
+  const quota = await consumeExhibitorAiKeyQuota(
+    resolved.eventId,
+    resolved.keyId,
+  );
+  if (!quota.allowed) {
+    return {
+      error: NextResponse.json(
+        {
+          error: `利用回数の上限に達しました。${quota.retryAfterSeconds}秒ほど待ってから再試行してください。`,
+          retryAfterSeconds: quota.retryAfterSeconds,
+        },
+        { status: 429 },
+      ),
+    };
+  }
+  return {
+    keyId: resolved.keyId,
+    keyLabel: resolved.label,
+    eventId: resolved.eventId,
+    event,
+    exhibitor,
+  };
+}
+
+export async function requireEventExhibitor(
+  request: Request,
+  eventId: string,
+): Promise<
+  | { exhibitor: EventExhibitor; event: EventConfig }
+  | { error: NextResponse }
+> {
+  const auth = await getRequestAuth(request);
+  if (!auth) {
+    return {
+      error: NextResponse.json({ error: '認証が必要です' }, { status: 401 }),
+    };
+  }
+  const event = await getEvent(eventId);
+  if (!event) {
+    return {
+      error: NextResponse.json(
+        { error: 'イベントが見つかりません' },
+        { status: 404 },
+      ),
+    };
+  }
+  if (auth.exhibitor && auth.exhibitor.eventId === eventId) {
+    const exhibitor = await getExhibitor(eventId, auth.exhibitor.exhibitorId);
+    if (exhibitor) return { exhibitor, event };
+  }
+  if (event.ownerUid === auth.uid) {
+    return {
+      error: NextResponse.json(
+        { error: 'この操作は出店者だけが行えます' },
+        { status: 403 },
+      ),
+    };
+  }
+  return {
+    error: NextResponse.json(
+      { error: 'このイベントの出店者として登録されていません' },
+      { status: 403 },
+    ),
+  };
 }
