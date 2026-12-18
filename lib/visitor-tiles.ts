@@ -1,17 +1,18 @@
 // lib/visitor-tiles.ts
 // 来場者画面の上部タイル列の組み立てと開閉状態の純粋ロジック。
 //
-// タイルは「押すとタイル列の下に中身が展開する」セクションタイル
-// だけ（EVENT のチャットのようなアクションタイルは FES にはまだ
-// 無い。チャットは F4 で足す）。セクションはアコーディオン式で、
-// 同時に開けるのは1つだけ（開いているタイルをもう一度押すと閉じる）。
+// タイルは2種類: 押すとタイル列の下に中身が展開する「セクション」
+// タイルと、その場で動作する「アクション」タイル（チャットは
+// オーバーレイを開く）。セクションはアコーディオン式で、同時に
+// 開けるのは1つだけ（開いているタイルをもう一度押すと閉じる）。
 //
 // FES の機能に合わせた適応: EVENT の並び（取得済みクーポン→
-// カタログ→お知らせ→入場QR→案内PDF→リンク→言語）に、FES 固有の
-// タイムテーブル・会場マップ・配信チャンネルを足す。タイムテーブルと
-// マップは FES の中心機能なので先頭に置き、登録前から見せる
-// （従来の表示と同じ）。チャンネルは登録後の変更用で、登録時の
-// 選択は登録カードの中に残す。
+// カタログ→お知らせ→チャット→入場QR→案内PDF→リンク→言語）に、
+// FES 固有のタイムテーブル・会場マップ・配信チャンネルを足す。
+// タイムテーブルとマップは FES の中心機能なので先頭に置き、
+// 登録前から見せる（従来の表示と同じ）。チャンネルは登録後の
+// 変更用で、登録時の選択は登録カードの中に残す。チャットは
+// お知らせの次（2026-12-17 の推し案、石井さん承認済み）。
 // 表示条件の判定と並び順はこのファイルが持ち、画面は描画だけを行う。
 
 import type { UiTextKey } from './ui-text';
@@ -23,6 +24,7 @@ export type VisitorTileId =
   | 'my-coupons'
   | 'catalog'
   | 'notices'
+  | 'chat'
   | 'qr'
   | 'channels'
   | 'pdf'
@@ -32,12 +34,15 @@ export type VisitorTileId =
 /** タイルの補助行の種類。文言の組み立ては画面側（言語辞書）が行う。 */
 export type VisitorTileMeta =
   | { type: 'count'; count: number }
+  | { type: 'unread'; count: number }
   | { type: 'selected'; count: number }
   | { type: 'qrStored'; stored: boolean }
   | { type: 'none' };
 
 export interface VisitorTile {
   id: VisitorTileId;
+  /** 'section' は展開、'action' はその場で動作（チャットを開く等）。 */
+  kind: 'section' | 'action';
   /** タイル上部の絵文字アイコン。 */
   icon: string;
   /** ラベルの言語辞書キー（lib/ui-text.ts）。 */
@@ -62,6 +67,13 @@ export interface VisitorTileInput {
   couponsCount: number;
   /** お知らせの件数。 */
   noticesCount: number;
+  /**
+   * チャット入口を出せる状態か（登録完了＋チャット表示オン）。
+   * フローティングボタンの表示条件と同じ。
+   */
+  chatAvailable: boolean;
+  /** チャットの未読件数（補助行のバッジ表示用）。 */
+  chatUnreadCount: number;
   /** 入場用QRが有効か（memberVisible のときだけタイルになる）。 */
   admissionQrEnabled: boolean;
   /** 入場用QRを保存済みか（補助行の表示用）。 */
@@ -83,7 +95,7 @@ export interface VisitorTileInput {
  * 表示するタイルを並び順で返す。
  *
  * 並びは「タイムテーブル→会場マップ→取得済みクーポン→カタログ→
- * お知らせ→入場用QR→チャンネル→案内（PDF・リンク）→言語」
+ * お知らせ→チャット→入場用QR→チャンネル→案内（PDF・リンク）→言語」
  * （2026-12-17 の推し案、石井さん承認済み）。
  * 言語タイルは常時出す（登録前でも言語を切り替えられるように）。
  * タイムテーブル・マップ・案内PDF・主催者リンクも登録前から見える
@@ -94,6 +106,7 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
   if (input.timetableCount > 0) {
     tiles.push({
       id: 'timetable',
+      kind: 'section',
       icon: '🕐',
       labelKey: 'timetableTitle',
       meta: { type: 'count', count: input.timetableCount },
@@ -102,6 +115,7 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
   if (input.mapAvailable) {
     tiles.push({
       id: 'map',
+      kind: 'section',
       icon: '🗺️',
       labelKey: 'mapTitle',
       meta: { type: 'none' },
@@ -110,6 +124,7 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
   if (input.memberVisible && input.myClaimsCount > 0) {
     tiles.push({
       id: 'my-coupons',
+      kind: 'section',
       icon: '🎫',
       labelKey: 'myCouponsTitle',
       meta: { type: 'count', count: input.myClaimsCount },
@@ -118,6 +133,7 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
   if (input.memberVisible && input.couponsCount > 0) {
     tiles.push({
       id: 'catalog',
+      kind: 'section',
       icon: '🎟️',
       labelKey: 'catalogTitle',
       meta: { type: 'count', count: input.couponsCount },
@@ -126,14 +142,25 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
   if (input.memberVisible && input.noticesCount > 0) {
     tiles.push({
       id: 'notices',
+      kind: 'section',
       icon: '📢',
       labelKey: 'noticesTitle',
       meta: { type: 'count', count: input.noticesCount },
     });
   }
+  if (input.chatAvailable) {
+    tiles.push({
+      id: 'chat',
+      kind: 'action',
+      icon: '💬',
+      labelKey: 'chatTitle',
+      meta: { type: 'unread', count: input.chatUnreadCount },
+    });
+  }
   if (input.memberVisible && input.admissionQrEnabled) {
     tiles.push({
       id: 'qr',
+      kind: 'section',
       icon: '🔳',
       labelKey: 'admissionQrTitle',
       meta: { type: 'qrStored', stored: input.admissionQrStored },
@@ -142,6 +169,7 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
   if (input.channelsAvailable) {
     tiles.push({
       id: 'channels',
+      kind: 'section',
       icon: '📡',
       labelKey: 'channelsTitle',
       meta: { type: 'selected', count: input.selectedChannelsCount },
@@ -150,6 +178,7 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
   if (input.infoPdfsCount > 0) {
     tiles.push({
       id: 'pdf',
+      kind: 'section',
       icon: '📄',
       labelKey: 'infoTitle',
       meta: { type: 'count', count: input.infoPdfsCount },
@@ -158,6 +187,7 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
   if (input.linksCount > 0) {
     tiles.push({
       id: 'links',
+      kind: 'section',
       icon: '🔗',
       labelKey: 'linksTitle',
       meta: { type: 'count', count: input.linksCount },
@@ -165,6 +195,7 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
   }
   tiles.push({
     id: 'language',
+    kind: 'section',
     icon: '🌐',
     labelKey: 'language',
     meta: { type: 'none' },

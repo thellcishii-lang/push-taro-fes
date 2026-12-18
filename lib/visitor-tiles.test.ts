@@ -15,6 +15,8 @@ const BASE: VisitorTileInput = {
   myClaimsCount: 0,
   couponsCount: 0,
   noticesCount: 0,
+  chatAvailable: false,
+  chatUnreadCount: 0,
   admissionQrEnabled: false,
   admissionQrStored: false,
   channelsAvailable: false,
@@ -66,6 +68,19 @@ describe('buildVisitorTiles', () => {
     ]);
   });
 
+  it('チャットタイルは chatAvailable のときだけ出るアクションタイル', () => {
+    expect(ids({ chatAvailable: false })).toEqual(['language']);
+    const tiles = buildVisitorTiles({
+      ...BASE,
+      chatAvailable: true,
+      chatUnreadCount: 3,
+    });
+    const chat = tiles.find((tile) => tile.id === 'chat');
+    expect(chat?.kind).toBe('action');
+    expect(chat?.meta).toEqual({ type: 'unread', count: 3 });
+    expect(tiles.map((tile) => tile.id)).toEqual(['chat', 'language']);
+  });
+
   it('チャンネルタイルは channelsAvailable のときだけ出る', () => {
     expect(ids({ memberVisible: true })).toEqual(['language']);
     const tiles = buildVisitorTiles({
@@ -108,6 +123,7 @@ describe('buildVisitorTiles', () => {
         myClaimsCount: 1,
         couponsCount: 1,
         noticesCount: 1,
+        chatAvailable: true,
         admissionQrEnabled: true,
         channelsAvailable: true,
         infoPdfsCount: 1,
@@ -119,6 +135,7 @@ describe('buildVisitorTiles', () => {
       'my-coupons',
       'catalog',
       'notices',
+      'chat',
       'qr',
       'channels',
       'pdf',
