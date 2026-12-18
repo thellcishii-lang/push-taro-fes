@@ -3,6 +3,7 @@
 //返すのは表示に必要な最小項目だけ（所有者uidなどは出さない）。
 import { NextResponse } from 'next/server';
 import { getEvent } from '@/lib/event-store';
+import { eventChatVisible } from '@/lib/event-chat-settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +34,8 @@ export async function GET(
       // ホーム画面アイコン・帯の表示名（来場者画面の帯とアイコン差し替えに使う）
       appIconUrl: event.appIconUrl,
       bandDisplayName: event.bandDisplayName,
+      // チャット入口（タイル・ボタン）を出すかどうか（来場者画面の表示制御に使う）
+      chatVisible: eventChatVisible(event.chat),
     },
   });
 }

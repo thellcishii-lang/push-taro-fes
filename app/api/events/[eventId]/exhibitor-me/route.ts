@@ -1,11 +1,17 @@
 // app/api/events/[eventId]/exhibitor-me/route.ts
 // 出店者画面用: 出店者セッション（カスタムトークン）の所属出店者を返す。
-// PATCH は出店者本人の表示言語の変更。
+// PATCH は出店者本人の表示言語とチャット用プロフィール（ひとこと・
+// アイコン）の変更。渡された項目だけを書き換える。
 // 認可はトークンのクレーム（eventId / exhibitorId）が正本で、ドキュメントの
 // 存在も確認する。旧方式の Auth アカウント（authUid）照合は廃止した。
 import { NextResponse } from 'next/server';
 import { getRequestAuth } from '@/lib/event-auth';
-import { getExhibitor, updateExhibitorLanguage } from '@/lib/event-coupon';
+import {
+  getExhibitor,
+  updateExhibitorChatProfile,
+  updateExhibitorLanguage,
+} from '@/lib/event-coupon';
+import { validateShopChatComment } from '@/lib/event-chat-settings';
 import type { EventExhibitor } from '@/lib/event-coupon';
 import { isLocale } from '@/lib/i18n';
 
@@ -66,9 +72,48 @@ export async function PATCH(
   } catch {
     return NextResponse.json({ error: 'リクエスト形式が不正です' }, { status: 400 });
   }
-  if (!isLocale(body.lang)) {
-    return NextResponse.json({ error: '対応していない言語です' }, { status: 400 });
+  const updated = { ...exhibitor };
+  if (body.lang !== undefined) {
+    if (!isLocale(body.lang)) {
+      return NextResponse.json(
+        { error: '対応していない言語です' },
+        { status: 400 },
+      );
+    }
+    await updateExhibitorLanguage(eventId, exhibitor.id, body.lang);
+    updated.lang = body.lang;
   }
-  await updateExhibitorLanguage(eventId, exhibitor.id, body.lang);
-  return NextResponse.json({ exhibitor: { ...exhibitor, lang: body.lang } });
+  if (body.chatComment !== undefined || body.chatIconUrl !== undefined) {
+    let chatComment: string | undefined;
+    if (body.chatComment !== undefined) {
+      try {
+        chatComment = validateShopChatComment(body.chatComment);
+      } catch (error) {
+        return NextResponse.json(
+          {
+            error:
+              error instanceof Error
+                ? error.message
+                : 'ひとことの形式が不正です',
+          },
+          { status: 400 },
+        );
+      }
+    }
+    const chatIconUrl =
+      body.chatIconUrl === undefined
+        ? undefined
+        : typeof body.chatIconUrl === 'string' &&
+            body.chatIconUrl.startsWith('https://') &&
+            body.chatIconUrl.length <= 2048
+          ? body.chatIconUrl
+          : null;
+    await updateExhibitorChatProfile(eventId, exhibitor.id, {
+      chatComment,
+      chatIconUrl,
+    });
+    if (chatComment !== undefined) updated.chatComment = chatComment;
+    if (chatIconUrl !== undefined) updated.chatIconUrl = chatIconUrl;
+  }
+  return NextResponse.json({ exhibitor: updated });
 }
