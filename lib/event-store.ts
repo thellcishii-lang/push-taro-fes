@@ -17,10 +17,14 @@ import {
   MAX_COUPONS_PER_EVENT,
   isValidResetTime,
   EVENT_SUBCOLLECTIONS,
+  normalizeAppIconUrl,
+  normalizeBandDisplayName,
   normalizeEventChannels,
   normalizeEventLinks,
   normalizeEventPins,
   normalizeVenueMap,
+  parseAppIconUrl,
+  parseBandDisplayName,
   parseEventChannels,
   parseEventLinks,
   parseEventPins,
@@ -53,6 +57,9 @@ function toEventConfig(id: string, data: FirebaseFirestore.DocumentData): EventC
     channels: parseEventChannels(data.channels),
     venueMap: parseVenueMap(data.venueMap),
     pins: parseEventPins(data.pins),
+    // ホーム画面アイコン・帯の表示名は導入前のイベントには項目自体が無い
+    appIconUrl: parseAppIconUrl(data.appIconUrl),
+    bandDisplayName: parseBandDisplayName(data.bandDisplayName),
     couponCap: data.couponCap ?? MAX_COUPONS_PER_EVENT,
     backupRetentionDays: data.backupRetentionDays ?? DEFAULT_BACKUP_RETENTION_DAYS,
     status: data.status,
@@ -90,6 +97,8 @@ export async function createEvent(input: CreateEventInput): Promise<EventConfig>
     channels: normalizeEventChannels(input.channels),
     venueMap: normalizeVenueMap(input.venueMap),
     pins: normalizeEventPins(input.pins),
+    appIconUrl: normalizeAppIconUrl(input.appIconUrl),
+    bandDisplayName: normalizeBandDisplayName(input.bandDisplayName),
     couponCap: input.couponCap ?? MAX_COUPONS_PER_EVENT,
     backupRetentionDays:
       input.backupRetentionDays ?? DEFAULT_BACKUP_RETENTION_DAYS,
@@ -252,6 +261,8 @@ export type UpdateEventInput = Partial<
     | 'channels'
     | 'venueMap'
     | 'pins'
+    | 'appIconUrl'
+    | 'bandDisplayName'
     | 'couponCap'
     | 'backupRetentionDays'
     | 'status'
@@ -288,6 +299,16 @@ export async function updateEvent(
     patch.venueMap !== undefined ? normalizeVenueMap(patch.venueMap) : undefined;
   const pins =
     patch.pins !== undefined ? normalizeEventPins(patch.pins) : undefined;
+  // ホーム画面アイコン・帯の表示名も検証してから正規化した形で保存する
+  // （未指定は現在値を維持し、null・空文字は未設定に戻す）
+  const appIconUrl =
+    patch.appIconUrl !== undefined
+      ? normalizeAppIconUrl(patch.appIconUrl)
+      : undefined;
+  const bandDisplayName =
+    patch.bandDisplayName !== undefined
+      ? normalizeBandDisplayName(patch.bandDisplayName)
+      : undefined;
   if (
     patch.startDate !== undefined &&
     patch.endDate !== undefined &&
@@ -304,6 +325,8 @@ export async function updateEvent(
       ...(channels !== undefined ? { channels } : {}),
       ...(venueMap !== undefined ? { venueMap } : {}),
       ...(pins !== undefined ? { pins } : {}),
+      ...(appIconUrl !== undefined ? { appIconUrl } : {}),
+      ...(bandDisplayName !== undefined ? { bandDisplayName } : {}),
       updatedAt: FieldValue.serverTimestamp(),
     });
 }

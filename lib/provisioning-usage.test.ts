@@ -22,6 +22,8 @@ function eventWith(status: EventConfig['status']): EventConfig {
   channels: [],
   venueMap: null,
   pins: [],
+  appIconUrl: null,
+  bandDisplayName: null,
     couponCap: 100,
     backupRetentionDays: 30,
     status,

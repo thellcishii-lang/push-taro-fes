@@ -12,6 +12,13 @@ import {
   receivesCapsPropagation,
   resolveCreateStatus,
   subscriberUsage,
+  appIconStoragePath,
+  normalizeAppIconUrl,
+  normalizeBandDisplayName,
+  parseAppIconUrl,
+  parseBandDisplayName,
+  resolveBandDisplayName,
+  validateAppIconImage,
   jstDateString,
   jstTimeString,
 } from './event';
@@ -210,5 +217,77 @@ describe('subscriberUsage', () => {
 
   it('枠が 0 以下なら 0% normal', () => {
     expect(subscriberUsage(10, 0)).toEqual({ percent: 0, level: 'normal' });
+  });
+});
+
+describe('bandDisplayName（来場者トップの表示名）', () => {
+  it('parseBandDisplayName: 旧イベント・不正値は null に倒す', () => {
+    expect(parseBandDisplayName(undefined)).toBeNull();
+    expect(parseBandDisplayName(null)).toBeNull();
+    expect(parseBandDisplayName(123)).toBeNull();
+    expect(parseBandDisplayName('')).toBeNull();
+    expect(parseBandDisplayName('あ'.repeat(61))).toBeNull();
+    expect(parseBandDisplayName(' 夏の\nフェス ')).toBe('夏の フェス');
+  });
+
+  it('normalizeBandDisplayName: 未指定・空は null、長すぎる名前と文字列以外は throw', () => {
+    expect(normalizeBandDisplayName(undefined)).toBeNull();
+    expect(normalizeBandDisplayName(null)).toBeNull();
+    expect(normalizeBandDisplayName('')).toBeNull();
+    expect(normalizeBandDisplayName('夏のフェス')).toBe('夏のフェス');
+    expect(() => normalizeBandDisplayName('あ'.repeat(61))).toThrow();
+    expect(() => normalizeBandDisplayName(123)).toThrow();
+  });
+
+  it('resolveBandDisplayName: 表示名があればそれ、無ければイベント名', () => {
+    expect(resolveBandDisplayName('夏のフェス', 'イベント名')).toBe('夏のフェス');
+    expect(resolveBandDisplayName(null, 'イベント名')).toBe('イベント名');
+  });
+});
+
+describe('appIconUrl（ホーム画面アイコン）', () => {
+  const url = 'https://storage.googleapis.com/bucket/events/e1/app-icons/a.png';
+
+  it('parseAppIconUrl: https の URL だけ通し、それ以外は null', () => {
+    expect(parseAppIconUrl(url)).toBe(url);
+    expect(parseAppIconUrl(undefined)).toBeNull();
+    expect(parseAppIconUrl(null)).toBeNull();
+    expect(parseAppIconUrl('http://example.com/a.png')).toBeNull();
+    expect(parseAppIconUrl('not-a-url')).toBeNull();
+  });
+
+  it('normalizeAppIconUrl: 未指定・空は null、https 以外は throw', () => {
+    expect(normalizeAppIconUrl(undefined)).toBeNull();
+    expect(normalizeAppIconUrl('')).toBeNull();
+    expect(normalizeAppIconUrl(url)).toBe(url);
+    expect(() => normalizeAppIconUrl('http://example.com/a.png')).toThrow();
+    expect(() => normalizeAppIconUrl(123)).toThrow();
+  });
+
+  it('appIconStoragePath: イベント配下の app-icons', () => {
+    expect(appIconStoragePath('event-1', 'a.png')).toBe(
+      'events/event-1/app-icons/a.png',
+    );
+  });
+
+  it('validateAppIconImage: jpg/png/webp・5MB まで', () => {
+    expect(validateAppIconImage({ contentType: 'image/png', size: 100 })).toEqual({
+      ok: true,
+      extension: 'png',
+    });
+    expect(validateAppIconImage({ contentType: 'image/jpeg', size: 100 })).toEqual({
+      ok: true,
+      extension: 'jpg',
+    });
+    expect(validateAppIconImage({ contentType: 'image/gif', size: 100 }).ok).toBe(
+      false,
+    );
+    expect(
+      validateAppIconImage({ contentType: 'image/png', size: 5 * 1024 * 1024 + 1 })
+        .ok,
+    ).toBe(false);
+    expect(validateAppIconImage({ contentType: 'image/png', size: 0 }).ok).toBe(
+      false,
+    );
   });
 });

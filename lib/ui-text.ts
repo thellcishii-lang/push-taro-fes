@@ -819,6 +819,18 @@ export const UI_TEXT = {
     zh: '发生错误',
     ko: '오류가 발생했습니다',
   },
+  sectionCloseButton: {
+    ja: '閉じる',
+    en: 'Close',
+    zh: '关闭',
+    ko: '닫기',
+  },
+  channelsSelectedCount: {
+    ja: '選択中 {count}件',
+    en: '{count} selected',
+    zh: '已选 {count} 项',
+    ko: '선택 중 {count}건',
+  },
 } as const satisfies Record<string, Record<Locale, string>>;
 
 export type UiTextKey = keyof typeof UI_TEXT;
@@ -2620,6 +2632,78 @@ export const ADMIN_TEXT = {
     en: 'Buy coupon slots',
     zh: '追加购买优惠券',
     ko: '쿠폰 추가 구매',
+  },
+  visitorScreenSettingsTitle: {
+    ja: '来場者画面設定',
+    en: 'Visitor screen settings',
+    zh: '访客页面设置',
+    ko: '방문객 화면 설정',
+  },
+  bandDisplayNameTitle: {
+    ja: '来場者トップの表示名',
+    en: 'Visitor top display name',
+    zh: '访客页顶部显示名称',
+    ko: '방문객 상단 표시 이름',
+  },
+  bandDisplayNameNote: {
+    ja: '来場者画面の上部の帯に出る名前です。最初はイベント名が入っています。会場名や通称など、来場者に見せたい名前に変えられます（60文字まで）。空欄で変更するとイベント名に戻ります。',
+    en: 'The name shown in the band at the top of the visitor page. It starts as the event name; change it to the name you want visitors to see, such as the venue name (up to 60 characters). Saving it empty restores the event name.',
+    zh: '显示在访客页面顶部横幅中的名称。初始为活动名称，可改为希望向访客展示的名称，例如会场名称（最多60个字符）。留空保存将恢复为活动名称。',
+    ko: '방문객 화면 상단 밴드에 표시되는 이름입니다. 처음에는 이벤트 이름이 들어 있습니다. 행사장 이름이나 통칭 등 방문객에게 보여주고 싶은 이름으로 바꿀 수 있습니다(최대 60자). 비워서 변경하면 이벤트 이름으로 돌아갑니다.',
+  },
+  bandDisplayNameChangeButton: {
+    ja: '変更する',
+    en: 'Update',
+    zh: '更改',
+    ko: '변경',
+  },
+  bandDisplayNameSaved: {
+    ja: '表示名を変更しました',
+    en: 'Display name updated',
+    zh: '显示名称已更改',
+    ko: '표시 이름을 변경했습니다',
+  },
+  bandDisplayNameSaveFailed: {
+    ja: '表示名の変更に失敗しました',
+    en: 'Failed to update the display name',
+    zh: '显示名称更改失败',
+    ko: '표시 이름 변경에 실패했습니다',
+  },
+  appIconTitle: {
+    ja: 'ホーム画面アイコン',
+    en: 'Home screen icon',
+    zh: '主屏幕图标',
+    ko: '홈 화면 아이콘',
+  },
+  appIconNote: {
+    ja: '来場者がこのイベントのページをスマホのホーム画面に追加したときに表示されるアイコンです。設定しない場合は共通のアイコンになります。正方形の画像がおすすめです（選んだ画像は自動で正方形に切り抜かれます）。',
+    en: 'This icon appears when a visitor adds this event’s page to their phone’s home screen. If unset, the shared default icon is used. A square image is recommended (the selected image is cropped to a square automatically).',
+    zh: '访客将本活动页面添加到手机主屏幕时显示的图标。未设置时使用通用图标。建议使用正方形图片（所选图片会自动裁剪为正方形）。',
+    ko: '방문객이 이 이벤트 페이지를 스마트폰 홈 화면에 추가했을 때 표시되는 아이콘입니다. 설정하지 않으면 공통 아이콘이 사용됩니다. 정사각형 이미지를 권장합니다(선택한 이미지는 자동으로 정사각형으로 잘립니다).',
+  },
+  appIconSelectButton: {
+    ja: '画像を選ぶ',
+    en: 'Choose image',
+    zh: '选择图片',
+    ko: '이미지 선택',
+  },
+  appIconRemoveButton: {
+    ja: '既定に戻す',
+    en: 'Reset to default',
+    zh: '恢复默认',
+    ko: '기본으로 되돌리기',
+  },
+  appIconSaved: {
+    ja: 'ホーム画面アイコンを保存しました',
+    en: 'Home screen icon saved',
+    zh: '主屏幕图标已保存',
+    ko: '홈 화면 아이콘을 저장했습니다',
+  },
+  appIconSaveFailed: {
+    ja: 'ホーム画面アイコンの保存に失敗しました',
+    en: 'Failed to save the home screen icon',
+    zh: '主屏幕图标保存失败',
+    ko: '홈 화면 아이콘 저장에 실패했습니다',
   },
 } as const satisfies Record<string, Record<Locale, string>>;
 

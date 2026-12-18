@@ -103,6 +103,26 @@ export interface EventConfig {
   /** 会場マップのピン（最大 MAX_EVENT_PINS 件） */
   pins: EventPin[];
   /**
+   * ホーム画面アイコンの画像 URL（主催者が設定画面で設定する）。
+   * 来場者がこのイベントのページをスマホのホーム画面に追加した
+   * ときに出るアイコン。未設定は null で、その場合は全イベント
+   * 共通の既定アイコン（/icon-192x192.png 等）になる。manifest
+   * （app/api/manifest/event/[eventId]）と apple-touch-icon
+   * （来場者画面が差し込む）がこの URL を指す。
+   * 導入前に作られたイベントには項目自体が無いため、読み取り時は
+   * null（未設定）に倒す。
+   */
+  appIconUrl: string | null;
+  /**
+   * 来場者トップの表示名（主催者が設定画面で設定する）。来場者画面の
+   * 帯（ヒーロー）に出る名前で、未設定は null、その場合はイベント名が出る。
+   * 翻訳はせず、設定した文句をそのまま出す。長さ上限は
+   * MAX_BAND_DISPLAY_NAME_LENGTH。
+   * 導入前に作られたイベントには項目自体が無いため、読み取り時は
+   * null（未設定）に倒す。
+   */
+  bandDisplayName: string | null;
+  /**
    * クーポン上限（イベント全体の件数）。購読者上限と同じく契約枠の軸なので、
    * 変更は運営側のみ。既定は MAX_COUPONS_PER_EVENT。
    */
@@ -173,6 +193,8 @@ export interface CreateEventInput {
   channels?: EventChannel[];
   venueMap?: EventVenueMap | null;
   pins?: EventPin[];
+  appIconUrl?: string | null;
+  bandDisplayName?: string | null;
   couponCap?: number;
   backupRetentionDays?: number;
 }
@@ -266,6 +288,140 @@ export function parseEventLinks(value: unknown): EventLink[] {
     }
   }
   return links;
+}
+
+/** ホーム画面アイコン URL の長さ上限（文字数）。 */
+export const MAX_APP_ICON_URL_LENGTH = 2048;
+
+/**
+ * 保存済みのホーム画面アイコン URL を防御的に読む（読み取り用。
+ * throw しない）。未設定・項目が無い旧イベント・不正な値は
+ * null（未設定＝既定アイコン）に倒す。
+ */
+export function parseAppIconUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const url = value.trim();
+  if (!url || !isHttpsUrl(url) || url.length > MAX_APP_ICON_URL_LENGTH) {
+    return null;
+  }
+  return url;
+}
+
+/**
+ * ホーム画面アイコン URL の入力を検証して正規化する（書き込み用）。
+ * 未指定・null・空文字は null（未設定＝既定アイコンに戻す）。
+ * https 以外や長すぎる URL は throw。
+ */
+export function normalizeAppIconUrl(input: unknown): string | null {
+  if (input === undefined || input === null) return null;
+  if (typeof input !== 'string') {
+    throw new Error('アイコン画像のURL形式が不正です');
+  }
+  const url = input.trim();
+  if (!url) return null;
+  if (!isHttpsUrl(url) || url.length > MAX_APP_ICON_URL_LENGTH) {
+    throw new Error('アイコン画像のURLが不正です');
+  }
+  return url;
+}
+
+/** ホーム画面アイコン画像の保存先パス（Storage）。 */
+export function appIconStoragePath(eventId: string, fileName: string): string {
+  return `events/${eventId}/app-icons/${fileName}`;
+}
+
+/** ホーム画面アイコン画像の上限サイズ（5MB）。 */
+export const APP_ICON_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+const APP_ICON_IMAGE_TYPES: ReadonlyMap<string, string> = new Map([
+  ['image/jpeg', 'jpg'],
+  ['image/png', 'png'],
+  ['image/webp', 'webp'],
+]);
+
+export type ValidateAppIconImageResult =
+  | { ok: true; extension: string }
+  | { ok: false; error: string };
+
+/**
+ * ホーム画面アイコン画像の検証（純粋関数）。対応形式
+ * （jpg/png/webp）とサイズ上限だけを見る（EVENT のチャット画像
+ * 検証と同じ規則。FES にはチャットがまだ無いためここに置く）。
+ */
+export function validateAppIconImage(input: {
+  contentType: unknown;
+  size: unknown;
+}): ValidateAppIconImageResult {
+  const extension =
+    typeof input.contentType === 'string'
+      ? APP_ICON_IMAGE_TYPES.get(input.contentType)
+      : undefined;
+  if (!extension) {
+    return { ok: false, error: '対応していない画像形式です（jpg / png / webp）' };
+  }
+  if (
+    typeof input.size !== 'number' ||
+    !Number.isFinite(input.size) ||
+    input.size <= 0
+  ) {
+    return { ok: false, error: '画像のサイズが不正です' };
+  }
+  if (input.size > APP_ICON_IMAGE_MAX_BYTES) {
+    return { ok: false, error: '画像は5MBまでです' };
+  }
+  return { ok: true, extension };
+}
+
+/** 来場者トップの表示名の長さ上限（文字数）。短い1行を想定する。 */
+export const MAX_BAND_DISPLAY_NAME_LENGTH = 60;
+
+/** 表示名を1行に整える（改行は空白に寄せる）。 */
+function toBandDisplayNameLine(value: string): string {
+  return value.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+}
+
+/**
+ * 保存済みの表示名を防御的に読む（読み取り用。throw しない）。
+ * 未設定・項目が無い旧イベント・空・長さ上限を超える値は
+ * null（未設定＝帯にはイベント名が出る）に倒す。
+ */
+export function parseBandDisplayName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const name = toBandDisplayNameLine(value);
+  if (!name || name.length > MAX_BAND_DISPLAY_NAME_LENGTH) return null;
+  return name;
+}
+
+/**
+ * 表示名の入力を検証して正規化する（書き込み用）。
+ * 未指定・null・空文字は null（未設定＝イベント名表示に戻す）。
+ * 文字列以外と長さ上限を超える名前は throw。
+ */
+export function normalizeBandDisplayName(input: unknown): string | null {
+  if (input === undefined || input === null) return null;
+  if (typeof input !== 'string') {
+    throw new Error('表示名の形式が不正です');
+  }
+  const name = toBandDisplayNameLine(input);
+  if (!name) return null;
+  if (name.length > MAX_BAND_DISPLAY_NAME_LENGTH) {
+    throw new Error(
+      `表示名は${MAX_BAND_DISPLAY_NAME_LENGTH}文字以内で入力してください`,
+    );
+  }
+  return name;
+}
+
+/**
+ * 帯に出す名前を決める。表示名が設定されていればそれ、無ければ
+ * イベント名。帯が空になることはない（表示名の未設定は
+ * イベント名へのフォールバックで、帯自体は消えない）。
+ */
+export function resolveBandDisplayName(
+  bandDisplayName: string | null,
+  eventName: string,
+): string {
+  return bandDisplayName ?? eventName;
 }
 
 const CHANNEL_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;

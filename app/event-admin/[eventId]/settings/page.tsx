@@ -11,7 +11,7 @@
 // 見た目は承認済みモック準拠。ログイン後は共通シェル（components/AdminShell）
 // を使い、PC は左サイドバー固定の2カラム、スマホはアコーディオンになる。
 // フィードバック文はフォームの直下に出す。
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import {
   User,
@@ -40,6 +40,7 @@ import { getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage
 import { useDropzone } from 'react-dropzone';
 import { VisitorQr } from '@/components/VisitorQr';
 import { VenueMap } from '@/components/VenueMap';
+import { optimizeAppIconImage } from '@/lib/image-optimize';
 
 interface InfoPdf {
   id: string;
@@ -160,6 +161,14 @@ export default function EventSettingsAdminPage() {
   const [mapMessage, setMapMessage] = useState('');
   const [mapSaving, setMapSaving] = useState(false);
   const [linksSaving, setLinksSaving] = useState(false);
+  // 来場者画面設定（帯の表示名・ホーム画面アイコン）
+  const [bandDisplayName, setBandDisplayName] = useState('');
+  const [bandDisplayNameMessage, setBandDisplayNameMessage] = useState('');
+  const [bandDisplayNameSaving, setBandDisplayNameSaving] = useState(false);
+  const [appIconUrl, setAppIconUrl] = useState<string | null>(null);
+  const [appIconMessage, setAppIconMessage] = useState('');
+  const [appIconBusy, setAppIconBusy] = useState(false);
+  const appIconFileRef = useRef<HTMLInputElement>(null);
   const [pdfTitle, setPdfTitle] = useState('');
   const [pdfUploading, setPdfUploading] = useState(false);
   const [message, setMessage] = useState('');
@@ -229,6 +238,18 @@ export default function EventSettingsAdminPage() {
         setMapConfigured(true);
       }
       if (Array.isArray(data.event?.pins)) setMapPins(data.event.pins);
+      // 表示名の入力欄は、未設定ならイベント名を初期表示にする
+      // （帯に出ている名前そのまま。空欄で変更するとイベント名に戻る）
+      setBandDisplayName(
+        typeof data.event?.bandDisplayName === 'string'
+          ? data.event.bandDisplayName
+          : typeof data.event?.name === 'string'
+            ? data.event.name
+            : '',
+      );
+      setAppIconUrl(
+        typeof data.event?.appIconUrl === 'string' ? data.event.appIconUrl : null,
+      );
     } catch {
       // リンクが読み込めなくてもPDF管理は止めない
     }
@@ -363,6 +384,93 @@ export default function EventSettingsAdminPage() {
       setLinksMessage(e instanceof Error ? e.message : adminText(locale, 'linksSaveFailed'));
     } finally {
       setLinksSaving(false);
+    }
+  };
+
+  // 来場者トップの表示名の保存。空欄は未設定（イベント名表示）に戻す。
+  const handleSaveBandDisplayName = async () => {
+    if (bandDisplayNameSaving) return;
+    setBandDisplayNameSaving(true);
+    setBandDisplayNameMessage('');
+    try {
+      const trimmed = bandDisplayName.trim();
+      await callApi(`/api/events/${eventId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          bandDisplayName: trimmed === '' ? null : trimmed,
+        }),
+      });
+      setBandDisplayNameMessage(adminText(locale, 'bandDisplayNameSaved'));
+    } catch (e) {
+      setBandDisplayNameMessage(
+        e instanceof Error ? e.message : adminText(locale, 'bandDisplayNameSaveFailed'),
+      );
+    } finally {
+      setBandDisplayNameSaving(false);
+    }
+  };
+
+  // ホーム画面アイコンのアップロード（/api/events/[eventId]/app-icon 経路）。
+  // 返った URL をイベント更新 API で appIconUrl に保存する。
+  const uploadAppIcon = async (file: File): Promise<string> => {
+    if (!user) throw new Error(adminText(locale, 'appIconSaveFailed'));
+    const idToken = await user.getIdToken();
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`/api/events/${eventId}/app-icon`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${idToken}` },
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || typeof data.url !== 'string') {
+      throw new Error(data.error ?? adminText(locale, 'appIconSaveFailed'));
+    }
+    return data.url as string;
+  };
+
+  const saveAppIconUrl = async (next: string | null) => {
+    await callApi(`/api/events/${eventId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ appIconUrl: next }),
+    });
+    setAppIconUrl(next);
+  };
+
+  const handleAppIconFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file || appIconBusy) return;
+    setAppIconBusy(true);
+    setAppIconMessage('');
+    try {
+      // 大きな画像は端末の中でアイコン用に小さくしてから送る
+      const optimized = await optimizeAppIconImage(file);
+      const url = await uploadAppIcon(optimized);
+      await saveAppIconUrl(url);
+      setAppIconMessage(adminText(locale, 'appIconSaved'));
+    } catch (e) {
+      setAppIconMessage(
+        e instanceof Error ? e.message : adminText(locale, 'appIconSaveFailed'),
+      );
+    } finally {
+      setAppIconBusy(false);
+      if (appIconFileRef.current) appIconFileRef.current.value = '';
+    }
+  };
+
+  const handleAppIconRemove = async () => {
+    if (appIconBusy) return;
+    setAppIconBusy(true);
+    setAppIconMessage('');
+    try {
+      await saveAppIconUrl(null);
+      setAppIconMessage(adminText(locale, 'appIconSaved'));
+    } catch (e) {
+      setAppIconMessage(
+        e instanceof Error ? e.message : adminText(locale, 'appIconSaveFailed'),
+      );
+    } finally {
+      setAppIconBusy(false);
     }
   };
 
@@ -579,6 +687,90 @@ export default function EventSettingsAdminPage() {
             </span>
           </button>
           {linksMessage && <p style={adminFeedbackStyle}>{linksMessage}</p>}
+        </div>
+      </section>
+
+      <section style={{ marginTop: 32 }}>
+        <h2 style={sectionTitleStyle}>{adminText(locale, 'visitorScreenSettingsTitle')}</h2>
+        <div style={{ ...cardStyle, marginTop: 12, padding: 24 }}>
+          <div style={{ fontSize: 13, fontWeight: 700 }}>
+            {adminText(locale, 'bandDisplayNameTitle')}
+          </div>
+          <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 5 }}>
+            {adminText(locale, 'bandDisplayNameNote')}
+          </p>
+          <label style={{ ...labelStyle, marginBottom: 0 }}>
+            {adminText(locale, 'bandDisplayNameTitle')}
+            <input
+              style={inputStyle}
+              value={bandDisplayName}
+              onChange={(e) => setBandDisplayName(e.target.value)}
+              maxLength={60}
+            />
+          </label>
+          <button
+            onClick={() => void handleSaveBandDisplayName()}
+            disabled={bandDisplayNameSaving}
+            style={{ ...primaryButtonStyle, marginTop: 16 }}
+          >
+            <span style={adminButtonContentStyle}>
+              {bandDisplayNameSaving && <ButtonSpinner />}
+              {adminText(locale, 'bandDisplayNameChangeButton')}
+            </span>
+          </button>
+          {bandDisplayNameMessage && (
+            <p style={adminFeedbackStyle}>{bandDisplayNameMessage}</p>
+          )}
+
+          <div style={{ fontSize: 13, fontWeight: 700, marginTop: 28 }}>
+            {adminText(locale, 'appIconTitle')}
+          </div>
+          <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 5 }}>
+            {adminText(locale, 'appIconNote')}
+          </p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 12 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={appIconUrl ?? '/icon-512x512.png'}
+              alt={adminText(locale, 'appIconTitle')}
+              style={{
+                width: 72,
+                height: 72,
+                borderRadius: 16,
+                border: '1px solid #e2e8f0',
+                objectFit: 'cover',
+              }}
+            />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <button
+                onClick={() => appIconFileRef.current?.click()}
+                disabled={appIconBusy}
+                style={primaryButtonStyle}
+              >
+                <span style={adminButtonContentStyle}>
+                  {appIconBusy && <ButtonSpinner />}
+                  {adminText(locale, 'appIconSelectButton')}
+                </span>
+              </button>
+              {appIconUrl && (
+                <button
+                  onClick={() => void handleAppIconRemove()}
+                  disabled={appIconBusy}
+                  style={dangerButtonStyle}
+                >
+                  {adminText(locale, 'appIconRemoveButton')}
+                </button>
+              )}
+            </div>
+          </div>
+          <input
+            ref={appIconFileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            style={{ display: 'none' }}
+            onChange={(e) => void handleAppIconFile(e.target.files)}
+          />
+          {appIconMessage && <p style={adminFeedbackStyle}>{appIconMessage}</p>}
         </div>
       </section>
 
