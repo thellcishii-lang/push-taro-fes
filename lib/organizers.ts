@@ -45,6 +45,14 @@ export interface Organizer {
   restoredSubscriberCap: number | null;
   /** 代理店コード（保持のみ。集計は本家側） */
   agencyCode: string | null;
+  /**
+   * 出店者課金オプション（別料金）が有効かどうか。既定は無効（false）。
+   * チャット設定が有料モード（shopMode='paid'）の保存可否判定に読む。
+   * FES には出店者課金の画面・API が無いため通常は false のままで、
+   * 有料モードは保存できない（無料モードは影響を受けない）。
+   * 旧レコード（フィールド自体が無い）は false 扱い。
+   */
+  billingOptionEnabled: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -68,6 +76,7 @@ function toOrganizer(id: string, data: FirebaseFirestore.DocumentData): Organize
     restoredSubscriberCap:
       typeof data.restoredSubscriberCap === 'number' ? data.restoredSubscriberCap : null,
     agencyCode: (data.agencyCode as string | null) ?? null,
+    billingOptionEnabled: data.billingOptionEnabled === true,
     createdAt: data.createdAt?.toDate?.().toISOString() ?? '',
     updatedAt: data.updatedAt?.toDate?.().toISOString() ?? '',
   };
@@ -158,6 +167,7 @@ export interface CreateOrganizerData {
   restoredSubscriberCap?: number | null;
   agencyCode?: string | null;
   mustChangePassword?: boolean;
+  billingOptionEnabled?: boolean;
 }
 
 export async function createOrganizerRecord(
@@ -181,6 +191,7 @@ export async function createOrganizerRecord(
       tempSubscriberCapUntil: data.tempSubscriberCapUntil ?? null,
       restoredSubscriberCap: data.restoredSubscriberCap ?? null,
       agencyCode: data.agencyCode ?? null,
+      billingOptionEnabled: data.billingOptionEnabled ?? false,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });

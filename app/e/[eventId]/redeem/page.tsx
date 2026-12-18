@@ -39,6 +39,8 @@ import {
 import { redeemText, uiText } from '@/lib/ui-text';
 import { exhibitorSessionScope } from '@/lib/exhibitor-session-uid';
 import PasswordInput from '@/components/PasswordInput';
+import { ChatOverlay } from '@/components/ChatOverlay';
+import { syncAppBadge } from '@/lib/app-badge';
 
 interface Exhibitor {
   id: string;
@@ -176,6 +178,10 @@ export default function ExhibitorRedeemPage() {
   const [result, setResult] = useState<RedeemResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
+  // チャット（主催者がチャットをオンにしているときだけ入口を出す）
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatEnabled, setChatEnabled] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
   const scannerRef = useRef<Html5Qrcode | null>(null);
 
   useEffect(() => {
@@ -221,6 +227,22 @@ export default function ExhibitorRedeemPage() {
     },
     [user, locale],
   );
+
+  const loadChatSummary = useCallback(async () => {
+    try {
+      const data = await callApi(`/api/events/${eventId}/chat/exhibitor`);
+      setChatEnabled(data.chat?.enabled === true);
+      const unread = Number(data.totalUnread ?? 0);
+      setChatUnread(Number.isFinite(unread) ? unread : 0);
+      syncAppBadge(Number.isFinite(unread) ? unread : 0);
+    } catch {
+      // チャット未読の取得失敗は静かに（消込画面は止めない）
+    }
+  }, [callApi, eventId]);
+
+  useEffect(() => {
+    if (exhibitor) void loadChatSummary();
+  }, [exhibitor, loadChatSummary]);
 
   const loadCoupons = useCallback(async () => {
     const data = await callApi(`/api/events/${eventId}/exhibitor-coupons`);
@@ -651,6 +673,44 @@ export default function ExhibitorRedeemPage() {
             {languagePills}
           </section>
 
+          {chatEnabled && (
+            <button
+              type="button"
+              onClick={() => setChatOpen(true)}
+              style={{
+                ...cardStyle,
+                width: '100%',
+                padding: '14px 16px',
+                marginTop: 14,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                fontSize: 15.5,
+                fontWeight: 800,
+                color: '#0f172a',
+                cursor: 'pointer',
+                textAlign: 'left',
+              }}
+            >
+              <span aria-hidden="true" style={{ fontSize: 20 }}>💬</span>
+              <span style={{ flex: 1 }}>{redeemText(locale, 'chatTitle')}</span>
+              {chatUnread > 0 && (
+                <span
+                  style={{
+                    backgroundColor: '#dc2626',
+                    color: '#fff',
+                    fontSize: 12,
+                    fontWeight: 800,
+                    borderRadius: 999,
+                    padding: '2px 8px',
+                  }}
+                >
+                  {chatUnread}
+                </span>
+              )}
+            </button>
+          )}
+
           <section style={{ ...cardStyle, padding: 16, marginTop: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
               <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24">
@@ -873,6 +933,16 @@ export default function ExhibitorRedeemPage() {
             );
           })}
         </>
+      )}
+      {chatOpen && (
+        <ChatOverlay
+          locale={locale}
+          url={`/e/${eventId}/exhibitor/chat`}
+          onClose={() => {
+            setChatOpen(false);
+            void loadChatSummary();
+          }}
+        />
       )}
     </main>
   );

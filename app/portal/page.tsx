@@ -65,6 +65,31 @@ interface HomeData {
   tiles: PortalTile[];
 }
 
+interface PortalMemberThread {
+  id: string;
+  otherName: string;
+  otherIconUrl: string | null;
+  lastMessageText: string;
+  lastMessageAt: string;
+  unread: number;
+  sharedEventIds: string[];
+}
+
+interface PortalArchivedThread {
+  id: string;
+  pairType: string;
+  exhibitorName: string | null;
+  eventName: string;
+  lastMessageText: string;
+  lastMessageAt: string;
+  unread: number;
+}
+
+interface PortalChatData {
+  memberThreads: PortalMemberThread[];
+  archivedThreads: PortalArchivedThread[];
+}
+
 export default function PortalPage() {
   const [user, setUser] = useState<User | null>(null);
   const [locale, setLocale] = useState<Locale>('ja');
@@ -77,6 +102,7 @@ export default function PortalPage() {
   const [themeColor, setThemeColor] = useState<string>('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [chatData, setChatData] = useState<PortalChatData | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // ポータル専用の manifest（本人が決めた名前とアイコン）を差し込む
@@ -135,6 +161,29 @@ export default function PortalPage() {
   useEffect(() => {
     if (user) void loadHome(user);
   }, [user, loadHome]);
+
+  // チャット集約（お客さん同士＋終了後に残った問い合わせ）
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const idToken = await user.getIdToken();
+        const res = await fetch('/api/portal/chat', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        if (!res.ok) return;
+        const json = (await res.json()) as PortalChatData;
+        if (!cancelled) setChatData(json);
+      } catch {
+        // チャット取得の失敗は静かに（ポータル本体は止めない）
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   const handleIconFile = async (file: File) => {
     if (!user) return;
@@ -467,6 +516,131 @@ export default function PortalPage() {
                 ))}
               </div>
             )}
+
+            {chatData &&
+              (chatData.memberThreads.length > 0 ||
+                chatData.archivedThreads.length > 0) && (
+                <section style={{ marginTop: 28 }}>
+                  <h2 style={{ fontSize: 16, fontWeight: 900, margin: '0 0 12px' }}>
+                    💬 {uiText(locale, 'portalChatTitle')}
+                  </h2>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {chatData.memberThreads.map((thread) => {
+                      const eventId = thread.sharedEventIds[0];
+                      const href = eventId
+                        ? `/e/${eventId}/chat/member/${thread.id}`
+                        : null;
+                      const row = (
+                        <>
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <span style={{ display: 'block', fontSize: 14.5, fontWeight: 800 }}>
+                              {thread.otherName ||
+                                uiText(locale, 'chatMemberNameFallback')}
+                            </span>
+                            <span
+                              style={{
+                                display: 'block',
+                                fontSize: 12.5,
+                                opacity: 0.75,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {thread.lastMessageText}
+                            </span>
+                          </span>
+                          {thread.unread > 0 && (
+                            <span
+                              style={{
+                                background: '#dc2626',
+                                color: '#fff',
+                                fontSize: 12,
+                                fontWeight: 800,
+                                borderRadius: 999,
+                                padding: '2px 8px',
+                              }}
+                            >
+                              {thread.unread}
+                            </span>
+                          )}
+                        </>
+                      );
+                      const rowStyle: React.CSSProperties = {
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        background: design.surface,
+                        borderRadius: 14,
+                        padding: '12px 14px',
+                        color: design.ink,
+                        textDecoration: 'none',
+                        boxShadow: '0 2px 10px rgba(0,0,0,0.08)',
+                      };
+                      return href ? (
+                        <a key={thread.id} href={href} style={rowStyle}>
+                          {row}
+                        </a>
+                      ) : (
+                        <div key={thread.id} style={rowStyle}>
+                          {row}
+                        </div>
+                      );
+                    })}
+                    {chatData.archivedThreads.map((thread) => (
+                      <a
+                        key={thread.id}
+                        href={`/portal/chat/${thread.id}`}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          background: design.surface,
+                          borderRadius: 14,
+                          padding: '12px 14px',
+                          color: design.ink,
+                          textDecoration: 'none',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.08)',
+                        }}
+                      >
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          <span style={{ display: 'block', fontSize: 14.5, fontWeight: 800 }}>
+                            {thread.pairType === 'member-exhibitor'
+                              ? (thread.exhibitorName ?? thread.eventName)
+                              : thread.eventName}
+                          </span>
+                          <span
+                            style={{
+                              display: 'block',
+                              fontSize: 12.5,
+                              opacity: 0.75,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {thread.lastMessageText}
+                          </span>
+                        </span>
+                        {thread.unread > 0 && (
+                          <span
+                            style={{
+                              background: '#dc2626',
+                              color: '#fff',
+                              fontSize: 12,
+                              fontWeight: 800,
+                              borderRadius: 999,
+                              padding: '2px 8px',
+                            }}
+                          >
+                            {thread.unread}
+                          </span>
+                        )}
+                      </a>
+                    ))}
+                  </div>
+                </section>
+              )}
           </>
         )}
 

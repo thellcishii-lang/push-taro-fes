@@ -8,7 +8,7 @@
 // 現在地はどちらもバイオレットの塗りつぶしで示す（承認済みモック準拠）。
 // 構造: イベント内の画面では、先頭に「イベント一覧」への戻りリンク、
 // その下にイベント名（見出し）、続いてイベントメニュー
-// （ダッシュボード → プッシュ＋消込 → 予約配信 → クーポン管理 → 課金 → 設定）
+// （ダッシュボード → タイムテーブル → プッシュ＋消込 → 予約配信 → クーポン管理 → チャット → 設定）
 // を並べ、今どのイベントの中にいるかがサイドバーで分かるようにする。
 // イベントのダッシュボード（/event-admin/[eventId]）を開いた時点で
 // サイドバーがこのイベントメニューに切り替わる。
@@ -79,6 +79,12 @@ const couponsIcon = (
   <NavIcon>
     <path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6z" />
     <path d="M13 5v2M13 11v2M13 17v2" />
+  </NavIcon>
+);
+
+const chatIcon = (
+  <NavIcon>
+    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
   </NavIcon>
 );
 
@@ -179,6 +185,7 @@ export function AdminNav({
         { key: '②', href: `/event-admin/${eventId}/push`, label: adminText(locale, 'navPush'), icon: pushIcon },
         { key: '③', href: `/event-admin/${eventId}/schedule`, label: adminText(locale, 'navSchedule'), icon: scheduleIcon },
         { key: '④', href: `/event-admin/${eventId}/coupons`, label: adminText(locale, 'navCoupons'), icon: couponsIcon },
+        { key: '⑥', href: `/event-admin/${eventId}/chat`, label: adminText(locale, 'navChat'), icon: chatIcon },
         { key: '⑤', href: `/event-admin/${eventId}/settings`, label: adminText(locale, 'navConfig'), icon: gearIcon },
       ]
     : [

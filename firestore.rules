@@ -22,6 +22,46 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // チャットのデータ（events/{eventId}/chatThreads ほか、
+    // memberChatThreads / memberFriendships / portalChatThreads 等）は
+    // 来場者同士の会話を含む。クライアントからの直接アクセスは一切
+    // 認めず、読み書きはサーバーAPI（Admin SDK）経由のみ。下の
+    // catch-all と同じ admin 限定を、チャット系コレクションにも
+    // 明示しておく（将来 catch-all を緩めてもチャットが開かないように）。
+    match /events/{eventId}/chatThreads/{document=**} {
+      allow read, write: if isAdmin();
+    }
+    match /events/{eventId}/openChatMessages/{document=**} {
+      allow read, write: if isAdmin();
+    }
+    match /events/{eventId}/chatProfiles/{document=**} {
+      allow read, write: if isAdmin();
+    }
+    match /events/{eventId}/chatRateLimits/{document=**} {
+      allow read, write: if isAdmin();
+    }
+    match /events/{eventId}/aiChatKeys/{document=**} {
+      allow read, write: if isAdmin();
+    }
+    match /events/{eventId}/aiChatRateLimits/{document=**} {
+      allow read, write: if isAdmin();
+    }
+    match /memberChatThreads/{document=**} {
+      allow read, write: if isAdmin();
+    }
+    match /memberChatRateLimits/{document=**} {
+      allow read, write: if isAdmin();
+    }
+    match /memberFriendships/{document=**} {
+      allow read, write: if isAdmin();
+    }
+    match /memberFriendSettings/{document=**} {
+      allow read, write: if isAdmin();
+    }
+    match /portalChatThreads/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
     // Production data is normally accessed through server APIs. Direct client
     // access is reserved for the authenticated administrator test console.
     match /{document=**} {

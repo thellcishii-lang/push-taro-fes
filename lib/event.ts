@@ -8,6 +8,7 @@
 //   15分間隔のスケジューラがイベント単独で拾って実行する前提の判定関数を用意する。
 
 import type { Locale } from './i18n';
+import type { EventChatSettings } from './event-chat-settings';
 
 /** 日次リセットの方式。イベントごとに選択する。 */
 export type EventResetMode =
@@ -128,6 +129,12 @@ export interface EventConfig {
    */
   couponCap: number;
   /**
+   * チャット設定（マスター＋来場者画面表示＋相手ペアごとの機能オンオフ）。
+   * 導入前に作られたイベントには項目自体が無いため、読み取り時は
+   * 全オフ（emptyEventChatSettings）に倒す。
+   */
+  chat: EventChatSettings;
+  /**
    * 最終レポートの運営用バックアップ保持日数（契約ごとに設定）。
    * バックアップは削除対象の外に置き、期限を過ぎたら自動消去する。
    */
@@ -196,6 +203,7 @@ export interface CreateEventInput {
   appIconUrl?: string | null;
   bandDisplayName?: string | null;
   couponCap?: number;
+  chat?: EventChatSettings;
   backupRetentionDays?: number;
 }
 
@@ -345,8 +353,8 @@ export type ValidateAppIconImageResult =
 
 /**
  * ホーム画面アイコン画像の検証（純粋関数）。対応形式
- * （jpg/png/webp）とサイズ上限だけを見る（EVENT のチャット画像
- * 検証と同じ規則。FES にはチャットがまだ無いためここに置く）。
+ * （jpg/png/webp）とサイズ上限だけを見る（チャット画像の検証
+ * lib/event-chat.ts の validateChatImage と同じ規則）。
  */
 export function validateAppIconImage(input: {
   contentType: unknown;

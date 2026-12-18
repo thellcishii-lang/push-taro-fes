@@ -48,6 +48,13 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*')
         && request.resource.size < 5 * 1024 * 1024;
     }
+    // チャット画像（events/{eventId}/chat-images/...）: サーバー
+    // （Admin SDK）がアップロードして公開 URL を返す。会話の中で
+    // 相手に表示するため読み取りは公開、書き込みはサーバー経由のみ
+    // （クライアントからの直接アップロードは許可しない）。
+    match /events/{eventId}/chat-images/{fileName} {
+      allow read: if true;
+    }
     // ホーム画面アイコン（events/{eventId}/app-icons/...）: サーバー
     // （Admin SDK）がアップロードして公開 URL を返す。manifest /
     // apple-touch-icon から読むため読み取りは公開、書き込みは
