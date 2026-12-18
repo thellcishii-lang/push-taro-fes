@@ -40,6 +40,7 @@ import { redeemText, uiText } from '@/lib/ui-text';
 import { exhibitorSessionScope } from '@/lib/exhibitor-session-uid';
 import PasswordInput from '@/components/PasswordInput';
 import { ChatOverlay } from '@/components/ChatOverlay';
+import ExhibitorAiKeySection from '@/components/ExhibitorAiKeySection';
 import { syncAppBadge } from '@/lib/app-badge';
 
 interface Exhibitor {
@@ -932,6 +933,16 @@ export default function ExhibitorRedeemPage() {
               </article>
             );
           })}
+          <section style={{ ...cardStyle, padding: 16, marginTop: 16 }}>
+            <h2 style={{ fontSize: 16, fontWeight: 800, margin: 0 }}>
+              {redeemText(locale, 'aiKeySectionTitle')}
+            </h2>
+            <ExhibitorAiKeySection
+              eventId={eventId}
+              locale={locale}
+              callApi={callApi}
+            />
+          </section>
         </>
       )}
       {chatOpen && (
