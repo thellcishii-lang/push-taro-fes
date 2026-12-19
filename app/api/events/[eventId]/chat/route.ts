@@ -29,9 +29,14 @@ import { buildMemberChatThreadView } from '@/lib/member-chat-view';
 import {
   ensureMemberFriendSettings,
   getMemberFriendSettings,
+  listBlockedOtherMemberIds,
+  listMemberFriendBlocks,
   listMemberFriendships,
 } from '@/lib/member-friend-store';
-import { buildMemberFriendView } from '@/lib/member-friend-view';
+import {
+  buildMemberFriendBlockView,
+  buildMemberFriendView,
+} from '@/lib/member-friend-view';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,6 +57,12 @@ export async function GET(
   }
   const chat = event.chat;
 
+  // ブロック関係の相手は、プレビュー・友達・1対1のいずれにも出さない
+  const identity = resolveChatIdentity(auth.memberId);
+  const blockedOthers = identity
+    ? await listBlockedOtherMemberIds(identity.identityKey)
+    : new Set<string>();
+
   const [threads, exhibitors] = await Promise.all([
     listThreadsForMember(eventId, auth.memberId),
     listExhibitors(eventId),
@@ -68,8 +79,11 @@ export async function GET(
       const openAvailable =
         !suspended && shopOpenChatAvailable(chat, active);
       // トーク一覧の「新着順」に使う、その店のオープンチャットの最新発言
+      // （ブロック相手の発言はプレビューにも出さない）
       const latestOpen = openAvailable
-        ? (await listOpenChatMessages(eventId, exhibitor.id, { limit: 1 }))[0]
+        ? (
+            await listOpenChatMessages(eventId, exhibitor.id, { limit: 50 })
+          ).find((message) => !blockedOthers.has(message.memberId))
         : undefined;
       return {
         exhibitorId: exhibitor.id,
@@ -88,7 +102,9 @@ export async function GET(
   // ハブは行を最新活動順に並べるため、ここでまとめて返す。
   const siteRoomAvailable = chat.enabled && chat.openEnabled;
   const latestSiteOpen = siteRoomAvailable
-    ? (await listOpenChatMessages(eventId, SITE_OPEN_ROOM_ID, { limit: 1 }))[0]
+    ? (
+        await listOpenChatMessages(eventId, SITE_OPEN_ROOM_ID, { limit: 50 })
+      ).find((message) => !blockedOthers.has(message.memberId))
     : undefined;
 
   const exhibitorNames = new Map(exhibitors.map((e) => [e.id, e.name]));
@@ -120,7 +136,6 @@ export async function GET(
   // お客さん同士のチャット（イベントの外にあるスレッド）。
   // ハブから入れるようにここへ含める。イベントが終わっても残る会話で、
   // 未読はバッジの合計にも数える（本人のチャットは全部ここに出る作法）。
-  const identity = resolveChatIdentity(auth.memberId);
   const memberThreads = identity
     ? (
         await Promise.all(
@@ -130,7 +145,10 @@ export async function GET(
             buildMemberChatThreadView(thread, identity.identityKey),
           ),
         )
-      ).filter((view) => view !== null)
+      ).filter(
+        (view): view is NonNullable<typeof view> =>
+          view !== null && !blockedOthers.has(view.otherMemberId),
+      )
     : [];
   const memberUnread = memberThreads.reduce(
     (sum, t) => sum + t.unread,
@@ -157,6 +175,19 @@ export async function GET(
                 identity.identityKey,
                 threadIdByOtherMemberId,
               ),
+          ),
+        )
+      ).filter(
+        (view): view is NonNullable<typeof view> =>
+          view !== null && !blockedOthers.has(view.otherMemberId),
+      )
+    : [];
+  // ブロック一覧（自分がブロックしている相手だけ）
+  const blockedMembers = identity
+    ? (
+        await Promise.all(
+          (await listMemberFriendBlocks(identity.identityKey)).map((block) =>
+            buildMemberFriendBlockView(block, identity.identityKey),
           ),
         )
       ).filter((view) => view !== null)
@@ -188,6 +219,7 @@ export async function GET(
     friends,
     friendRequests,
     outgoingFriendRequests,
+    blockedMembers,
     friendRequestCount: friendRequests.length,
     totalUnread:
       threadViews.reduce((sum, t) => sum + t.unread, 0) +

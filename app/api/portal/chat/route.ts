@@ -10,6 +10,7 @@ import { resolvePortalMember } from '@/lib/portal';
 import { resolveChatIdentity } from '@/lib/member-chat';
 import { listMemberChatThreadsForMember } from '@/lib/member-chat-store';
 import { buildMemberChatThreadView } from '@/lib/member-chat-view';
+import { listBlockedOtherMemberIds } from '@/lib/member-friend-store';
 import { listPortalChatThreadsForMember } from '@/lib/portal-chat-archive';
 
 export const dynamic = 'force-dynamic';
@@ -25,8 +26,12 @@ export async function POST(request: Request) {
   }
 
   const [memberThreads, archivedThreads] = await Promise.all([
-    (async () =>
-      (
+    (async () => {
+      // ブロック関係の相手との会話はポータルの一覧にも出さない
+      const blockedOthers = await listBlockedOtherMemberIds(
+        identity.identityKey,
+      );
+      return (
         await Promise.all(
           (
             await listMemberChatThreadsForMember(identity.identityKey)
@@ -34,7 +39,10 @@ export async function POST(request: Request) {
             buildMemberChatThreadView(thread, identity.identityKey),
           ),
         )
-      ).filter((view) => view !== null))(),
+      ).filter(
+        (view) => view !== null && !blockedOthers.has(view.otherMemberId),
+      );
+    })(),
     listPortalChatThreadsForMember(identity.identityKey),
   ]);
 

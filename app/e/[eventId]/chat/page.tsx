@@ -24,10 +24,8 @@ import {
   type HubRow,
 } from '@/lib/chat-hub';
 import { ChatIconPicker } from '@/components/ChatIconPicker';
-import {
-  MemberFriendsPanel,
-  type MemberFriendViewItem,
-} from '@/components/MemberFriendsPanel';
+import type { MemberFriendViewItem } from '@/components/MemberFriendsPanel';
+import { MemberFriendAddBand } from '@/components/MemberFriendAddBand';
 import { syncAppBadge } from '@/lib/app-badge';
 import { useEmbeddedView } from '@/lib/chat-embed';
 
@@ -113,7 +111,6 @@ export default function ChatHomePage() {
   const [busy, setBusy] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
   const [friendMessage, setFriendMessage] = useState('');
-  const [friendBusy, setFriendBusy] = useState(false);
   // 自分のチャットアイコン（サーバーのプロフィールが正。保存したら
   // ここも差し替えて、定期再取得までは新しいアイコンを見せる）
   const [myIconUrl, setMyIconUrl] = useState<string | null>(null);
@@ -238,59 +235,6 @@ export default function ChatHomePage() {
       throw error;
     }
     return data;
-  };
-
-  const runFriendAction = async (action: () => Promise<void>) => {
-    if (friendBusy) return;
-    setFriendBusy(true);
-    setFriendMessage('');
-    try {
-      await action();
-      await load();
-    } catch {
-      setFriendMessage(uiText(locale, 'friendActionFailed'));
-    } finally {
-      setFriendBusy(false);
-    }
-  };
-
-  const toggleAcceptRequests = (acceptRequests: boolean) => {
-    setSummary((current) =>
-      current
-        ? {
-            ...current,
-            friendSettings: { ...current.friendSettings, acceptRequests },
-          }
-        : current,
-    );
-    void runFriendAction(async () => {
-      await friendApi('/api/member-friends/settings', {
-        method: 'PATCH',
-        body: JSON.stringify({ acceptRequests }),
-      });
-    });
-  };
-
-  const respondFriendRequest = (otherMemberId: string, accept: boolean) => {
-    void runFriendAction(async () => {
-      await friendApi(`/api/member-friends/requests/${otherMemberId}`, {
-        method: 'POST',
-        body: JSON.stringify({
-          action: accept ? 'accept' : 'decline',
-          eventId,
-          name: nameRef.current?.value ?? '',
-        }),
-      });
-      if (accept) setFriendMessage(uiText(locale, 'friendConnected'));
-    });
-  };
-
-  const deleteFriend = (otherMemberId: string) => {
-    void runFriendAction(async () => {
-      await friendApi(`/api/member-friends/${otherMemberId}`, {
-        method: 'DELETE',
-      });
-    });
   };
 
   // QR を読み取った時点で未登録だった場合、登録後にチャットへ来たら
@@ -444,13 +388,10 @@ export default function ChatHomePage() {
       });
     }
     // お客さん同士のチャット（イベントの外のスレッド。イベントが
-    // 終わっても残り、どのイベントのハブからでも同じ会話に入れる）
-    const friendIds = new Set(
-      (data.friends ?? []).map((friend) => friend.otherMemberId),
-    );
-    (data.memberThreads ?? [])
-      .filter((thread) => !friendIds.has(thread.otherMemberId))
-      .forEach((thread, index) => {
+    // 終わっても残り、どのイベントのハブからでも同じ会話に入れる）。
+    // 友達との会話も友達欄ではなくこのトーク一覧の行として出す。
+    const memberThreads = data.memberThreads ?? [];
+    memberThreads.forEach((thread, index) => {
       rows.push({
         key: `member:${thread.id}`,
         kind: 'customer',
@@ -463,6 +404,27 @@ export default function ChatHomePage() {
         defaultOrder: 60 + index,
       });
     });
+    const threadedMemberIds = new Set(
+      memberThreads.map((thread) => thread.otherMemberId),
+    );
+    (data.friends ?? [])
+      .filter(
+        (friend) =>
+          friend.threadId && !threadedMemberIds.has(friend.otherMemberId),
+      )
+      .forEach((friend, index) => {
+        rows.push({
+          key: `member:${friend.threadId}`,
+          kind: 'customer',
+          name: friend.otherName || uiText(locale, 'chatMemberNameFallback'),
+          comment: '',
+          icon: chatIconOrDefault(friend.otherIconUrl, '👤'),
+          preview: '',
+          lastActivityAt: friend.updatedAt || null,
+          unread: 0,
+          defaultOrder: 60 + memberThreads.length + index,
+        });
+      });
     return sortHubRows(rows);
   };
 
@@ -570,25 +532,10 @@ export default function ChatHomePage() {
 
       {summary !== null && (
         <>
-          <MemberFriendsPanel
+          <MemberFriendAddBand
             locale={locale}
             eventId={eventId}
-            registered={summary.registered}
-            acceptRequests={summary.friendSettings?.acceptRequests ?? false}
-            friendCode={summary.friendSettings?.friendCode ?? ''}
-            friends={summary.friends ?? []}
-            friendRequests={summary.friendRequests ?? []}
-            outgoingFriendRequests={summary.outgoingFriendRequests ?? []}
-            threadPreviews={Object.fromEntries(
-              (summary.memberThreads ?? []).map((thread) => [
-                thread.otherMemberId,
-                { preview: thread.lastMessageText, unread: thread.unread },
-              ]),
-            )}
-            busy={friendBusy}
-            onToggleAcceptRequests={toggleAcceptRequests}
-            onRespondRequest={respondFriendRequest}
-            onDeleteFriend={deleteFriend}
+            requestCount={summary.friendRequestCount ?? 0}
           />
           {friendMessage && (
             <p style={{ fontSize: 13.5, color: '#7dd3c8', marginTop: 10 }}>
