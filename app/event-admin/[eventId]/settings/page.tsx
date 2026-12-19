@@ -42,6 +42,7 @@ import { VisitorQr } from '@/components/VisitorQr';
 import { VenueMap } from '@/components/VenueMap';
 import { optimizeAppIconImage } from '@/lib/image-optimize';
 import { ChatSettingsSection } from './ChatSettingsSection';
+import { AiEditSection } from './AiEditSection';
 
 interface InfoPdf {
   id: string;
@@ -938,6 +939,11 @@ export default function EventSettingsAdminPage() {
           {adminText(locale, 'chatSettingsNote')}
         </p>
         <ChatSettingsSection eventId={eventId} locale={locale} callApi={callApi} />
+      </section>
+
+      <section style={{ marginTop: 32 }}>
+        <h2 style={sectionTitleStyle}>{adminText(locale, 'aiSettingsTitle')}</h2>
+        <AiEditSection eventId={eventId} locale={locale} callApi={callApi} />
       </section>
     </AdminShell>
   );

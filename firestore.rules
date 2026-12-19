@@ -36,6 +36,19 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // 主催者のAI編集キー（events/{eventId}/aiEditKeys ほか）には
+    // キーのハッシュが入る。クライアントからの直接アクセスは
+    // 一切認めず、読み書きはサーバーAPI（Admin SDK）経由のみ。
+    match /events/{eventId}/aiEditKeys/{document=**} {
+      allow read, write: if isAdmin();
+    }
+    match /events/{eventId}/aiEditRateLimits/{document=**} {
+      allow read, write: if isAdmin();
+    }
+    match /events/{eventId}/aiEditLogs/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
     // チャットのデータ（events/{eventId}/chatThreads ほか、
     // memberChatThreads / memberFriendships / portalChatThreads 等）は
     // 来場者同士の会話を含む。クライアントからの直接アクセスは一切
