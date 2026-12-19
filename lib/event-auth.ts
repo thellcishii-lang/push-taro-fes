@@ -7,6 +7,12 @@ import {
   consumeExhibitorAiKeyQuota,
   findExhibitorAiKey,
 } from './exhibitor-ai-key';
+import {
+  consumeAiEditQuota,
+  parseAiEditKey,
+  verifyAiEditKey,
+} from './event-ai-edit';
+import { requireAiChatKey } from './chat-ai-key';
 import { exhibitorSessionUid } from './exhibitor-access';
 
 export async function getUidFromRequest(
@@ -220,4 +226,94 @@ export async function requireEventExhibitor(
       { status: 403 },
     ),
   };
+}
+
+/**
+ * AI編集キー版のガード（/api/ai/v1/events/[eventId]/... の主催者向け
+ * API 用。初詣ベース移植 E5）。ヘッダ X-AI-Key を AI編集キーの台帳
+ * （lib/event-ai-edit.ts）と照合する。
+ * - イベントなし=404、キーなし・不一致・失効済み=401
+ * - 主催者の初回パスワード変更が未完了なら 403（管理画面と同じゲート）
+ * - キー単位のレート制限を超えたら 429
+ * チャット用キー（ptc_）と自分専用キー（pte_）は形の時点で通らない。
+ * エラーメッセージは、AI が読み直して主催者に伝えられるよう文章で
+ * 返す（初詣の AI編集キーガードと同じ作法）。
+ */
+export async function requireAiEditKey(
+  request: Request,
+  eventId: string,
+): Promise<
+  | { keyId: string; keyLabel: string; event: EventConfig }
+  | { error: NextResponse }
+> {
+  const event = await getEvent(eventId);
+  if (!event) {
+    return {
+      error: NextResponse.json(
+        { error: 'イベントが見つかりません。イベントIDを確認してください。' },
+        { status: 404 },
+      ),
+    };
+  }
+  const verified = await verifyAiEditKey(
+    eventId,
+    request.headers.get('X-AI-Key'),
+  );
+  if (!verified.ok) {
+    return {
+      error: NextResponse.json(
+        {
+          error:
+            'AI編集キーが正しくありません。キーが失効している可能性があるため、主催者に管理画面（設定のAI設定）でキーの状態を確認してもらってください。',
+        },
+        { status: 401 },
+      ),
+    };
+  }
+  const block = await passwordChangeBlock(event.ownerUid);
+  if (block) return { error: block };
+  const quota = await consumeAiEditQuota(eventId, verified.keyId);
+  if (!quota.allowed) {
+    return {
+      error: NextResponse.json(
+        {
+          error: `利用回数の上限に達しました。${quota.retryAfterSeconds}秒ほど待ってから再試行してください。`,
+          retryAfterSeconds: quota.retryAfterSeconds,
+        },
+        { status: 429 },
+      ),
+    };
+  }
+  return { keyId: verified.keyId, keyLabel: verified.label, event };
+}
+
+/**
+ * チャット自動返信 API 用のガード。E2 のチャット用キー（ptc_）と
+ * E5 の AI編集キー（pta_）の両方を受け付ける:
+ * - AI編集キー（pta_ 形）なら requireAiEditKey と同じ照合・制限
+ * - それ以外は従来どおりチャット用キーの照合・制限
+ * 既に発行済みのチャット用キーを壊さずに、AI編集キー1本でも
+ * 自動返信まで賄えるようにするための移行措置。自分専用キー
+ * （pte_）はどちらでも通らない。
+ */
+export async function requireOrganizerAiKey(
+  request: Request,
+  eventId: string,
+): Promise<
+  | {
+      event: EventConfig;
+      keyId: string;
+      keyLabel: string;
+      keyKind: 'ai-edit' | 'chat';
+    }
+  | { error: NextResponse }
+> {
+  if (parseAiEditKey(request.headers.get('X-AI-Key'))) {
+    const guard = await requireAiEditKey(request, eventId);
+    if ('error' in guard) return guard;
+    return { ...guard, keyKind: 'ai-edit' as const };
+  }
+  const guard = await requireAiChatKey(request, eventId);
+  if ('error' in guard) return guard;
+  return { ...guard, keyKind: 'chat' as const };
 }

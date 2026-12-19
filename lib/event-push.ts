@@ -337,6 +337,38 @@ export async function cancelCampaign(
   return { ...campaign, status: 'cancelled' };
 }
 
+/**
+ * 配信の取消・削除の可否判定（純粋関数。AI編集の DELETE 用）。
+ * - 予約中（scheduled）: 取消できる（削除は取消後の再送で）
+ * - 取消済み・失敗（cancelled / failed）: 削除できる
+ * - 送信中・送信済み（sending / sent）: 履歴として残すため不可
+ */
+export function evaluateCampaignRemoval(
+  status: CampaignStatus,
+): 'cancel' | 'delete' | 'blocked' {
+  if (status === 'scheduled') return 'cancel';
+  if (status === 'cancelled' || status === 'failed') return 'delete';
+  return 'blocked';
+}
+
+/**
+ * 配信レコードを削除する（取消済み・失敗した配信だけ）。
+ * 送信済みはお知らせ表示の履歴として残るため削除できない。
+ * 対象が無ければ例外。
+ */
+export async function deleteCampaign(
+  eventId: string,
+  campaignId: string,
+): Promise<EventCampaign> {
+  const campaign = await getCampaign(eventId, campaignId);
+  if (!campaign) throw new Error('配信が見つかりません');
+  if (evaluateCampaignRemoval(campaign.status) !== 'delete') {
+    throw new Error('取消済み・失敗した配信だけを削除できます');
+  }
+  await campaignsRef(eventId).doc(campaignId).delete();
+  return campaign;
+}
+
 export interface LocalizedCampaignText {
   locale: Locale;
   title: string;
