@@ -1135,22 +1135,6 @@ export default function EventVisitorPage() {
             </p>
           </div>
         </div>
-        <a
-          href={portalUrl}
-          style={{
-            flexShrink: 0,
-            marginTop: 4,
-            padding: '7px 14px',
-            borderRadius: 999,
-            background: '#0e7fc4',
-            color: '#fff',
-            fontSize: 12.5,
-            fontWeight: 800,
-            textDecoration: 'none',
-          }}
-        >
-          {uiText(locale, 'portalLink')}
-        </a>
         <svg
           aria-hidden="true"
           width="26"
@@ -1553,15 +1537,39 @@ export default function EventVisitorPage() {
         </section>
       )}
 
-      {/* 機種変更にそなえる Authenticator 連携の入口。登録前でも出すため、
+      {/* 引き継ぎ・連携タイルの展開先: Authenticator 連携の入口と
+          共通ポータルへの入口。タイルは登録前でも常時出るため、
           新しい端末（未登録）でも引き継ぎの入口に届く。連携は任意で、
-          登録フローには干渉しない。 */}
-      {(phase === 'register' || phase === 'done') && (
-        <VisitorAuthenticatorLink
-          locale={locale}
-          mode={phase === 'done' ? 'registered' : 'unregistered'}
-        />
-      )}
+          登録フローには干渉しない（2026-12-21 E2E で独立タイル化し、
+          上部のポータル「連携」ボタンはここへ移した）。 */}
+      {openSection === 'link' &&
+        (phase === 'register' || phase === 'done') && (
+          <div ref={openContentRef} style={{ scrollMarginTop: 12, marginTop: 12 }}>
+            {sectionCloseRow}
+            <VisitorAuthenticatorLink
+              locale={locale}
+              mode={phase === 'done' ? 'registered' : 'unregistered'}
+            />
+            <a
+              href={portalUrl}
+              style={{
+                display: 'block',
+                marginTop: 12,
+                padding: '12px 0',
+                textAlign: 'center',
+                borderRadius: 12,
+                backgroundColor: '#ffffff',
+                border: '1px solid rgba(76, 29, 149, 0.28)',
+                color: VIOLET,
+                fontSize: 14,
+                fontWeight: 700,
+                textDecoration: 'none',
+              }}
+            >
+              {uiText(locale, 'authPortalLinkLabel')}
+            </a>
+          </div>
+        )}
 
       {phase === 'done' && (
         <section style={{ ...cardStyle, marginTop: 20, padding: 16 }}>
