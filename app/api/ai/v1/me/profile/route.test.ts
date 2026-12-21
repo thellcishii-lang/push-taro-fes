@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   requireExhibitorAiKey: vi.fn(),
   updateExhibitorChatProfile: vi.fn(),
   updateExhibitorLanguage: vi.fn(),
+  updateExhibitorLpPage: vi.fn(),
   recordExhibitorAiLog: vi.fn(),
 }));
 
@@ -19,6 +20,7 @@ vi.mock('@/lib/event-auth', () => ({
 vi.mock('@/lib/event-coupon', () => ({
   updateExhibitorChatProfile: mocks.updateExhibitorChatProfile,
   updateExhibitorLanguage: mocks.updateExhibitorLanguage,
+  updateExhibitorLpPage: mocks.updateExhibitorLpPage,
 }));
 vi.mock('@/lib/exhibitor-ai-log', () => ({
   recordExhibitorAiLog: mocks.recordExhibitorAiLog,
@@ -36,6 +38,9 @@ const exhibitor = {
   chatComment: '本日も営業中',
   chatIconUrl: null,
   chatActive: false,
+  imageUrl: null,
+  lpPage: null,
+  pageStyle: 'standard' as const,
 };
 
 function patchRequest(body: unknown) {
@@ -57,6 +62,7 @@ beforeEach(() => {
   });
   mocks.updateExhibitorChatProfile.mockResolvedValue(undefined);
   mocks.updateExhibitorLanguage.mockResolvedValue(undefined);
+  mocks.updateExhibitorLpPage.mockResolvedValue(undefined);
   mocks.recordExhibitorAiLog.mockResolvedValue(undefined);
 });
 
@@ -150,5 +156,49 @@ describe('PATCH /api/ai/v1/me/profile', () => {
       'exhibitor-1',
       'en',
     );
+  });
+
+  it('LPスロットを保存し、変更後の値を返す', async () => {
+    const res = await PATCH(
+      patchRequest({
+        imageUrl: 'https://example.com/main.jpg',
+        pageStyle: 'lp',
+        lpPage: {
+          catchCopy: '焼きたてを、ステージの合間に',
+          shop: {
+            menuItems: [{ name: '焼きそば', price: 800, couponPrice: 600 }],
+            shopInfo: { hours: '10:00-20:00', location: 'フードエリア A-3' },
+          },
+        },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(mocks.updateExhibitorLpPage).toHaveBeenCalledWith(
+      'event-1',
+      'exhibitor-1',
+      expect.objectContaining({
+        imageUrl: 'https://example.com/main.jpg',
+        pageStyle: 'lp',
+      }),
+    );
+    const body = await res.json();
+    expect(body.profile.pageStyle).toBe('lp');
+    expect(body.profile.lpPage.catchCopy).toBe('焼きたてを、ステージの合間に');
+  });
+
+  it("必須不足で 'lp' 化すると 400 と lpMissing が返り、保存しない", async () => {
+    const res = await PATCH(patchRequest({ pageStyle: 'lp' }));
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.lpMissing).toContain('キャッチコピー');
+    expect(mocks.updateExhibitorLpPage).not.toHaveBeenCalled();
+  });
+
+  it('主写真の http URL は 400', async () => {
+    const res = await PATCH(
+      patchRequest({ imageUrl: 'http://example.com/main.jpg' }),
+    );
+    expect(res.status).toBe(400);
+    expect(mocks.updateExhibitorLpPage).not.toHaveBeenCalled();
   });
 });

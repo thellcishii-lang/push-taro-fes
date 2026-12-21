@@ -15,8 +15,10 @@ import { requireExhibitorAiKey } from '@/lib/event-auth';
 import {
   updateExhibitorChatProfile,
   updateExhibitorLanguage,
+  updateExhibitorLpPage,
   type EventExhibitor,
 } from '@/lib/event-coupon';
+import { LpGateError, resolveLpPatch } from '@/lib/event-lp-page';
 import { validateShopChatComment } from '@/lib/event-chat-settings';
 import { normalizeChatIconUrl } from '@/lib/event-chat';
 import { isLocale } from '@/lib/i18n';
@@ -25,7 +27,14 @@ import { recordExhibitorAiLog } from '@/lib/exhibitor-ai-log';
 export const dynamic = 'force-dynamic';
 
 /** このキーで変更できる項目。 */
-const WRITABLE_FIELDS = ['chatComment', 'chatIconUrl', 'lang'] as const;
+const WRITABLE_FIELDS = [
+  'chatComment',
+  'chatIconUrl',
+  'lang',
+  'imageUrl',
+  'lpPage',
+  'pageStyle',
+] as const;
 
 /** 主催者・システム管理で変更できない項目（送ると案内する）。 */
 const ORGANIZER_FIELDS = [
@@ -44,6 +53,9 @@ function profileOf(exhibitor: EventExhibitor) {
     chatComment: exhibitor.chatComment,
     chatIconUrl: exhibitor.chatIconUrl,
     lang: exhibitor.lang,
+    imageUrl: exhibitor.imageUrl,
+    lpPage: exhibitor.lpPage,
+    pageStyle: exhibitor.pageStyle,
     // 読み取り専用の状態（AI が出店者に説明できるように出す）。
     billingSuspended: exhibitor.billingSuspended,
     chatActive: exhibitor.chatActive,
@@ -148,6 +160,35 @@ export async function PATCH(request: Request) {
     }
     await updateExhibitorLanguage(eventId, exhibitor.id, body.lang);
     updated.lang = body.lang;
+  }
+  if (
+    body.imageUrl !== undefined ||
+    body.lpPage !== undefined ||
+    body.pageStyle !== undefined
+  ) {
+    try {
+      const lpPatch = resolveLpPatch(body, exhibitor.lpPage);
+      await updateExhibitorLpPage(eventId, exhibitor.id, lpPatch);
+      if (lpPatch.imageUrl !== undefined) updated.imageUrl = lpPatch.imageUrl;
+      if (lpPatch.lpPage !== undefined) updated.lpPage = lpPatch.lpPage;
+      if (lpPatch.pageStyle !== undefined) {
+        updated.pageStyle = lpPatch.pageStyle;
+      }
+    } catch (error) {
+      if (error instanceof LpGateError) {
+        return NextResponse.json(
+          { error: error.message, lpMissing: error.lpMissing },
+          { status: 400 },
+        );
+      }
+      return NextResponse.json(
+        {
+          error:
+            error instanceof Error ? error.message : 'LPページの形式が不正です',
+        },
+        { status: 400 },
+      );
+    }
   }
 
   const summary = `自分のプロフィールを変更しました（「${exhibitor.name}」・${touches.join('・')}）`;

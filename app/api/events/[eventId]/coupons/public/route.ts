@@ -3,7 +3,12 @@
 // 返すのは有効なクーポンの表示用項目だけ。?q= で会社名・キーワード検索。
 // ?lang= があれば、タイトル・説明文をその言語で返す（作成時の自動翻訳を使用）。
 import { NextResponse } from 'next/server';
-import { filterCoupons, listCoupons } from '@/lib/event-coupon';
+import {
+  filterCoupons,
+  listCoupons,
+  listExhibitors,
+} from '@/lib/event-coupon';
+import { shouldRenderShopLp } from '@/lib/event-lp-page';
 import { getEvent } from '@/lib/event-store';
 import { normalizeLocale, pickLocalizedText } from '@/lib/i18n';
 
@@ -31,5 +36,20 @@ export async function GET(
     exhibitorName: coupon.exhibitorName,
     keywords: coupon.keywords,
   }));
-  return NextResponse.json({ coupons });
+  // LP風ページを持つ出店者（カタログの店舗グループに LP を出すため）。
+  // 掲載停止中の出店者はクーポンと同様に出さない。
+  const exhibitors = await listExhibitors(eventId);
+  const shops = exhibitors
+    .filter(
+      (exhibitor) =>
+        !exhibitor.billingSuspended &&
+        shouldRenderShopLp(exhibitor.pageStyle, exhibitor.lpPage),
+    )
+    .map((exhibitor) => ({
+      exhibitorId: exhibitor.id,
+      name: exhibitor.name,
+      imageUrl: exhibitor.imageUrl,
+      lpPage: exhibitor.lpPage,
+    }));
+  return NextResponse.json({ coupons, shops });
 }

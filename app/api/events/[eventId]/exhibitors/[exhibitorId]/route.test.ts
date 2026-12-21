@@ -8,10 +8,16 @@ const mocks = vi.hoisted(() => ({
   requireEventOwner: vi.fn(),
   updateExhibitorProfile: vi.fn(),
   deleteExhibitor: vi.fn(),
+  getExhibitor: vi.fn(),
+  updateExhibitorLpPage: vi.fn(),
 }));
 
 vi.mock('@/lib/event-auth', () => ({
   requireEventOwner: mocks.requireEventOwner,
+}));
+vi.mock('@/lib/event-coupon', () => ({
+  getExhibitor: mocks.getExhibitor,
+  updateExhibitorLpPage: mocks.updateExhibitorLpPage,
 }));
 vi.mock('@/lib/exhibitor-access', () => ({
   ExhibitorAccessError: class ExhibitorAccessError extends Error {
@@ -58,6 +64,15 @@ beforeEach(() => {
     uid: 'owner-1',
     event: { name: 'テストイベント', defaultLocale: 'ja' },
   });
+  mocks.getExhibitor.mockResolvedValue({
+    id: EXHIBITOR_ID,
+    name: '新しい名前',
+    email: 'new@example.com',
+    imageUrl: null,
+    lpPage: null,
+    pageStyle: 'standard',
+  });
+  mocks.updateExhibitorLpPage.mockResolvedValue(undefined);
 });
 
 describe('PATCH /api/events/[eventId]/exhibitors/[exhibitorId]', () => {
@@ -77,6 +92,9 @@ describe('PATCH /api/events/[eventId]/exhibitors/[exhibitorId]', () => {
       id: EXHIBITOR_ID,
       name: '新しい名前',
       email: 'new@example.com',
+      imageUrl: null,
+      lpPage: null,
+      pageStyle: 'standard',
     });
     expect(mocks.updateExhibitorProfile).toHaveBeenCalledWith({
       eventId: EVENT_ID,
@@ -84,6 +102,49 @@ describe('PATCH /api/events/[eventId]/exhibitors/[exhibitorId]', () => {
       name: '新しい名前',
       email: 'new@example.com',
     });
+  });
+
+  it('LP項目だけの更新もできる', async () => {
+    mocks.getExhibitor.mockResolvedValue({
+      id: EXHIBITOR_ID,
+      name: '屋台',
+      email: 'shop@example.com',
+      imageUrl: 'https://example.com/main.jpg',
+      lpPage: { catchCopy: '焼きたてを、ステージの合間に' },
+      pageStyle: 'lp',
+    });
+    const response = await PATCH(
+      patchRequest({
+        pageStyle: 'lp',
+        imageUrl: 'https://example.com/main.jpg',
+        lpPage: {
+          catchCopy: '焼きたてを、ステージの合間に',
+          shop: {
+            menuItems: [{ name: '焼きそば', price: 800 }],
+            shopInfo: { hours: '10:00-20:00', location: 'フードエリア A-3' },
+          },
+        },
+      }),
+      PARAMS,
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.updateExhibitorProfile).not.toHaveBeenCalled();
+    expect(mocks.updateExhibitorLpPage).toHaveBeenCalledWith(
+      EVENT_ID,
+      EXHIBITOR_ID,
+      expect.objectContaining({ pageStyle: 'lp' }),
+    );
+    const body = await response.json();
+    expect(body.exhibitor.pageStyle).toBe('lp');
+  });
+
+  it("必須不足で 'lp' 化すると 400 と lpMissing が返り、保存しない", async () => {
+    const response = await PATCH(patchRequest({ pageStyle: 'lp' }), PARAMS);
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body.lpMissing).toContain('キャッチコピー');
+    expect(mocks.updateExhibitorLpPage).not.toHaveBeenCalled();
+    expect(mocks.updateExhibitorProfile).not.toHaveBeenCalled();
   });
 
   it('メールの重複は lib の 409 をそのまま返す', async () => {

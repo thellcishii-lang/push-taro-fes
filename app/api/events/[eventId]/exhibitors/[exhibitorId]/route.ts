@@ -10,6 +10,8 @@ import {
   deleteExhibitor,
   updateExhibitorProfile,
 } from '@/lib/exhibitor-access';
+import { getExhibitor, updateExhibitorLpPage } from '@/lib/event-coupon';
+import { LpGateError, resolveLpPatch } from '@/lib/event-lp-page';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,18 +31,83 @@ export async function PATCH(
   }
   const name = typeof body.name === 'string' ? body.name : '';
   const email = typeof body.email === 'string' ? body.email : null;
+  const hasLpFields =
+    body.imageUrl !== undefined ||
+    body.lpPage !== undefined ||
+    body.pageStyle !== undefined;
+
+  // LP風ページの検証（'lp' 化の必須ゲート含む）は保存前に済ませる
+  let lpPatch;
+  if (hasLpFields) {
+    const current = await getExhibitor(eventId, exhibitorId);
+    if (!current) {
+      return NextResponse.json(
+        { error: 'その出店者は見つかりません' },
+        { status: 404 },
+      );
+    }
+    try {
+      lpPatch = resolveLpPatch(body, current.lpPage);
+    } catch (error) {
+      if (error instanceof LpGateError) {
+        return NextResponse.json(
+          { error: error.message, lpMissing: error.lpMissing },
+          { status: 400 },
+        );
+      }
+      return NextResponse.json(
+        {
+          error:
+            error instanceof Error ? error.message : 'LPページの形式が不正です',
+        },
+        { status: 400 },
+      );
+    }
+  }
 
   try {
-    const result = await updateExhibitorProfile({
-      eventId,
-      exhibitorId,
-      name,
-      email,
-    });
-    return NextResponse.json({
-      ok: true,
-      exhibitor: { id: result.id, name: result.name, email: result.email },
-    });
+    if (body.name !== undefined || body.email !== undefined) {
+      const result = await updateExhibitorProfile({
+        eventId,
+        exhibitorId,
+        name,
+        email,
+      });
+      if (hasLpFields && lpPatch) {
+        await updateExhibitorLpPage(eventId, exhibitorId, lpPatch);
+      }
+      const updated = await getExhibitor(eventId, exhibitorId);
+      return NextResponse.json({
+        ok: true,
+        exhibitor: {
+          id: result.id,
+          name: result.name,
+          email: result.email,
+          imageUrl: updated?.imageUrl ?? null,
+          lpPage: updated?.lpPage ?? null,
+          pageStyle: updated?.pageStyle ?? 'standard',
+        },
+      });
+    }
+    if (hasLpFields && lpPatch) {
+      await updateExhibitorLpPage(eventId, exhibitorId, lpPatch);
+      const updated = await getExhibitor(eventId, exhibitorId);
+      return NextResponse.json({
+        ok: true,
+        exhibitor: {
+          id: exhibitorId,
+          name: updated?.name ?? '',
+          email: updated?.email ?? null,
+          imageUrl: updated?.imageUrl ?? null,
+          lpPage: updated?.lpPage ?? null,
+          pageStyle: updated?.pageStyle ?? 'standard',
+        },
+      });
+    }
+    return NextResponse.json(
+      { error: '変更項目がありません' },
+      { status: 400 },
+    );
   } catch (error) {
     if (error instanceof ExhibitorAccessError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
