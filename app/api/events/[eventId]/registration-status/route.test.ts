@@ -38,14 +38,23 @@ function params() {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.verifyIdToken.mockResolvedValue({ uid: UID });
-  mocks.getVisitorRegistrationStatus.mockResolvedValue({ ok: true, registered: true });
+  mocks.getVisitorRegistrationStatus.mockResolvedValue({
+    ok: true,
+    registered: true,
+    pushEnabled: true,
+    channels: ['ch-1'],
+  });
 });
 
 describe('GET /api/events/[eventId]/registration-status', () => {
   it('登録済みなら registered=true を返し、端末の識別子から導いた memberId で引く', async () => {
     const res = await GET(request(), params());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ registered: true });
+    expect(await res.json()).toEqual({
+      registered: true,
+      pushEnabled: true,
+      channels: ['ch-1'],
+    });
     expect(mocks.getVisitorRegistrationStatus).toHaveBeenCalledWith(
       'event-1',
       memberIdForDevice(UID),
@@ -53,10 +62,19 @@ describe('GET /api/events/[eventId]/registration-status', () => {
   });
 
   it('未登録なら registered=false を返す', async () => {
-    mocks.getVisitorRegistrationStatus.mockResolvedValue({ ok: true, registered: false });
+    mocks.getVisitorRegistrationStatus.mockResolvedValue({
+      ok: true,
+      registered: false,
+      pushEnabled: false,
+      channels: [],
+    });
     const res = await GET(request(), params());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ registered: false });
+    expect(await res.json()).toEqual({
+      registered: false,
+      pushEnabled: false,
+      channels: [],
+    });
   });
 
   it('イベントが無ければ 404', async () => {

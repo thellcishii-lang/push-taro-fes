@@ -34,5 +34,12 @@ export async function GET(
     }
   }
 
-  return NextResponse.json({ registered: result.registered });
+  // pushEnabled は、本人の実際の購読（トークン）の有無。画面は現在の
+  // 開き方ではなくこちらで「通知が有効か」を表示する。channels は
+  // 現在のチャンネル選択（端末側の保持と突き合わせて復元に使う）。
+  return NextResponse.json({
+    registered: result.registered,
+    pushEnabled: result.pushEnabled,
+    channels: result.channels,
+  });
 }

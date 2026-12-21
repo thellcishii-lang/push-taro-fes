@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   EVENT_SUBCOLLECTIONS,
+  groupSubscriberTokensByChannelTopic,
   groupSubscriberTokensByLocale,
   resetTargets,
 } from './event-reset';
+import { channelTopic } from './event';
+import { SUPPORTED_LOCALES } from './i18n';
 
 describe('resetTargets', () => {
   it('方式A（full-daily）の日次リセットは全サブコレクションを消す', () => {
@@ -67,5 +70,50 @@ describe('groupSubscriberTokensByLocale', () => {
 
   it('空入力では空の Map を返す', () => {
     expect(groupSubscriberTokensByLocale([]).size).toBe(0);
+  });
+
+  it('複数トークンのドキュメントは全トークンを対象にする', () => {
+    const byLocale = groupSubscriberTokensByLocale([
+      { fcmToken: 'tok-2', fcmTokens: ['tok-1', 'tok-2'], lang: 'ja' },
+    ]);
+    expect(byLocale.get('ja')).toEqual(['tok-1', 'tok-2']);
+  });
+});
+
+describe('groupSubscriberTokensByChannelTopic', () => {
+  it('全チャンネル×全言語のトピックに全トークンを対象にする', () => {
+    const byTopic = groupSubscriberTokensByChannelTopic(
+      [
+        { fcmToken: 'tok-2', fcmTokens: ['tok-1', 'tok-2'], lang: 'ja' },
+        { fcmToken: 'tok-3', lang: 'en' },
+      ],
+      'event-1',
+      ['ch-1', 'ch-2'],
+    );
+    expect(byTopic.size).toBe(2 * SUPPORTED_LOCALES.length);
+    expect(byTopic.get(channelTopic('event-1', 'ch-1', 'ja'))).toEqual([
+      'tok-1',
+      'tok-2',
+      'tok-3',
+    ]);
+    expect(byTopic.get(channelTopic('event-1', 'ch-2', 'en'))).toEqual([
+      'tok-1',
+      'tok-2',
+      'tok-3',
+    ]);
+  });
+
+  it('チャンネルが無ければ空の Map を返す', () => {
+    expect(
+      groupSubscriberTokensByChannelTopic([{ fcmToken: 'tok-1' }], 'event-1', [])
+        .size,
+    ).toBe(0);
+  });
+
+  it('トークンが無ければ空の Map を返す', () => {
+    expect(
+      groupSubscriberTokensByChannelTopic([{ lang: 'ja' }], 'event-1', ['ch-1'])
+        .size,
+    ).toBe(0);
   });
 });

@@ -53,15 +53,22 @@ export async function POST(
   const channelIds = Array.isArray(body.channelIds)
     ? body.channelIds.filter((id): id is string => typeof id === 'string')
     : undefined;
+  // 'heal' は許可済み端末が開いたときの自動付け直し。それ以外は本人の
+  // 明示的な有効化として扱う（通知オフ状態の解除可否が変わる）。
+  const source = body.source === 'heal' ? 'heal' : 'explicit';
 
   const result = await registerEventVisitor(eventId, {
     deviceUid,
     fcmToken,
     lang,
     channelIds,
+    source,
   });
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
-  return NextResponse.json({ ok: true, memberId: result.memberId }, { status: 201 });
+  return NextResponse.json(
+    { ok: true, memberId: result.memberId, pushEnabled: result.pushEnabled },
+    { status: 201 },
+  );
 }
