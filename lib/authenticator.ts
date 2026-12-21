@@ -41,6 +41,7 @@ import { authAdmin, db, messaging } from './firebase-admin';
 import { channelTopic, EVENT_SUBCOLLECTIONS, localeTopic } from './event';
 import { SUPPORTED_LOCALES } from './i18n';
 import { claimIdFor, memberIdForDevice } from './event-coupon';
+import { repointMemberAliases } from './member-alias';
 import { removeUnifiedPortalTiles } from './portal-link';
 import {
   listPortalEventIds,
@@ -648,6 +649,9 @@ export async function transferMemberData(
   }
 
   await transferPortalData(oldKeys.memberId, newKeys.memberId, eventIds);
+
+  // ポータル引き継ぎの別名も新しい memberId へ付け替える
+  await repointMemberAliases(oldKeys.memberId, newKeys.memberId);
 
   // 共通ポータル（push-taro.com）の旧 memberId 分のタイルを外す
   // （ベストエフォート。新端末での再登録時に新 memberId で付き直る）。

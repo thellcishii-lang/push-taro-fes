@@ -159,6 +159,34 @@ describe('shouldSendPortalBadgeSync', () => {
       true,
     );
   });
+  it('アイコンが変わったら件数が同じでも送る', () => {
+    const withIcon = { ...counts, iconUrl: 'https://example.com/icon.png' };
+    // 旧控え（iconUrl なし）はアイコン付きで送り直しになる
+    expect(shouldSendPortalBadgeSync({ ...counts }, withIcon)).toBe(true);
+    expect(
+      shouldSendPortalBadgeSync(
+        { ...counts, iconUrl: 'https://example.com/old.png' },
+        withIcon,
+      ),
+    ).toBe(true);
+    expect(
+      shouldSendPortalBadgeSync(
+        { ...counts, iconUrl: 'https://example.com/icon.png' },
+        withIcon,
+      ),
+    ).toBe(false);
+    expect(
+      parsePortalBadgeSnapshot({
+        unreadCount: 1,
+        couponCount: 0,
+        iconUrl: 'https://example.com/icon.png',
+      }),
+    ).toEqual({
+      unreadCount: 1,
+      couponCount: 0,
+      iconUrl: 'https://example.com/icon.png',
+    });
+  });
   it('parsePortalBadgeSnapshot は syncedDate を保持する', () => {
     expect(
       parsePortalBadgeSnapshot({ unreadCount: 1, couponCount: 2, syncedDate: '2026-12-21' }),

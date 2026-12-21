@@ -22,6 +22,9 @@ export const UNIFIED_PORTAL_ORIGIN = 'https://push-taro.com';
 /** 本家の製品一覧（PORTAL_PRODUCTS）における FES の製品 ID */
 export const UNIFIED_PORTAL_PRODUCT = 'fes';
 
+/** 共通ポータルの画面そのもの（マイポータルに戻る導線の飛び先） */
+export const PORTAL_HOME_URL = 'https://push-taro.com/portal';
+
 /** 共通ポータルのセッション発行 URL（連携ボタンの行き先）を組み立てる。 */
 export function buildUnifiedPortalSessionUrl(memberId: string): string {
   const params = new URLSearchParams({
@@ -51,6 +54,8 @@ export async function memberIdForDeviceInBrowser(
 export interface PortalBadgeCounts {
   unreadCount: number;
   couponCount: number;
+  /** 前回送ったタイルアイコン URL。旧控えには無い */
+  iconUrl?: string;
   /** 最後に送信できた日（JST の YYYY-MM-DD）。旧控えには無い */
   syncedDate?: string;
 }
@@ -75,6 +80,7 @@ export function parsePortalBadgeSnapshot(
   return {
     unreadCount: v.unreadCount,
     couponCount: v.couponCount,
+    ...(typeof v.iconUrl === 'string' ? { iconUrl: v.iconUrl } : {}),
     ...(typeof v.syncedDate === 'string' ? { syncedDate: v.syncedDate } : {}),
   };
 }
@@ -101,6 +107,10 @@ export function shouldSendPortalBadgeSync(
     snapshot.unreadCount !== counts.unreadCount ||
     snapshot.couponCount !== counts.couponCount
   ) {
+    return true;
+  }
+  // アイコンが変わったら件数が同じでも送り直す（旧控えは未設定扱い）
+  if (counts.iconUrl !== undefined && (snapshot.iconUrl ?? '') !== counts.iconUrl) {
     return true;
   }
   if (todayJst && snapshot.syncedDate !== todayJst) return true;

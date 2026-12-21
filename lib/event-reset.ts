@@ -280,6 +280,8 @@ async function executeClear(
   // お客さん同士のチャットと友達関係（memberChatThreads /
   // memberFriendships 等）はポータル側のトップレベルデータで、
   // イベントの日次リセット・終了処理の対象外（EVENT と同じ）。
+  // ポータル引き継ぎの別名（memberUidAliases）も同じトップレベルで、
+  // 日次消去では消えない（端末キーの結び付けが日をまたいで要るため）。
   let deletedChatCount = 0;
   let archivedChatCount = 0;
   const shouldWipeChat =

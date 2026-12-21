@@ -35,6 +35,7 @@ import {
 } from '@/lib/i18n';
 import { uiText } from '@/lib/ui-text';
 import {
+  PORTAL_HOME_URL,
   buildUnifiedPortalSessionUrl,
   memberIdForDeviceInBrowser,
 } from '@/lib/portal-link-shared';
@@ -358,6 +359,17 @@ export default function EventVisitorPage() {
   // ポータルボタンの行き先。本人キー（memberId）が導けるまではアプリ内
   // ポータル、導けたら共通ポータル（Push-taro ポータル）のセッション発行へ。
   const [portalUrl, setPortalUrl] = useState('/portal');
+  // 共通ポータルのタイルから開かれたか（「マイポータルに戻る」導線と
+  // 通知案内の出し分けに使う。セッション中は保持する）
+  const [fromPortal, setFromPortal] = useState(false);
+  // ポータル引き継ぎトークン（検証が終わるまで登録状態の確認を待つ）
+  const [handoffToken, setHandoffToken] = useState<string | null>(null);
+  const [handoffReady, setHandoffReady] = useState(true);
+  // iPhone のブラウザタブか／ホーム画面アプリか（通知案内の出し分け）
+  const [iosContext, setIosContext] = useState<{
+    isIos: boolean;
+    isStandalone: boolean;
+  }>({ isIos: false, isStandalone: false });
   const [locale, setLocale] = useState<Locale>('ja');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -459,6 +471,74 @@ export default function EventVisitorPage() {
     };
   }, [eventId]);
 
+  // 共通ポータルのタイルから開かれた場合の入口処理:
+  // - from=portal / 引き継ぎトークンがあれば「ポータルから来た」ことを
+  //   セッションに保持し、「マイポータルに戻る」導線を出す
+  // - トークンは URL から消して保持し、本人の結び付けが終わるまで
+  //   登録状態の確認を待つ（ブラウザで開かれても登録済みに見せるため）
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('portal_handoff');
+    const cameFromPortal = params.get('from') === 'portal' || Boolean(token);
+    let stored = false;
+    try {
+      if (cameFromPortal) window.sessionStorage.setItem('portal-entry', '1');
+      stored = window.sessionStorage.getItem('portal-entry') === '1';
+    } catch {
+      // 保存できなくても今回の表示には使う
+    }
+    if (cameFromPortal || stored) setFromPortal(true);
+    if (token) {
+      setHandoffToken(token);
+      setHandoffReady(false);
+      params.delete('portal_handoff');
+      params.delete('from');
+      const query = params.toString();
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`,
+      );
+    }
+    setIosContext({
+      isIos: /iphone|ipad|ipod/i.test(window.navigator.userAgent),
+      isStandalone:
+        (window.navigator as unknown as { standalone?: boolean }).standalone ===
+          true ||
+        (typeof window.matchMedia === 'function' &&
+          window.matchMedia('(display-mode: standalone)').matches),
+    });
+  }, []);
+
+  // 引き継ぎトークンの検証と本人への結び付け（端末認証が用意できてから）
+  useEffect(() => {
+    if (!user || !handoffToken) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const idToken = await user.getIdToken();
+        await fetch('/api/portal/handoff', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ token: handoffToken, eventId }),
+        });
+      } catch {
+        // 結び付けに失敗しても画面は従来どおり進める
+      } finally {
+        if (!cancelled) {
+          setHandoffToken(null);
+          setHandoffReady(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, handoffToken, eventId]);
+
   useEffect(() => onAuthStateChanged(auth, (u) => setUser(u)), []);
 
   // 端末の識別子（uid）から本人キー（memberId）を導き、ポータルボタンの
@@ -523,7 +603,9 @@ export default function EventVisitorPage() {
   // ここでは requestPermission を呼ばず、許可ダイアログは絶対に出さない）。
   const registrationStatusCheckedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!user || !event || event.status !== 'live') return;
+    // ポータル引き継ぎの結び付けが終わるまでは確認しない
+    // （結び付け前の端末キーで「未登録」と判定しないため）
+    if (!user || !event || event.status !== 'live' || !handoffReady) return;
     const key = `${eventId}:${user.uid}`;
     if (registrationStatusCheckedRef.current === key) return;
     registrationStatusCheckedRef.current = key;
@@ -562,7 +644,7 @@ export default function EventVisitorPage() {
     return () => {
       cancelled = true;
     };
-  }, [user, event, eventId, locale]);
+  }, [user, event, eventId, locale, handoffReady]);
 
   const handleLocaleChange = async (next: Locale) => {
     setLocale(next);
@@ -689,13 +771,31 @@ export default function EventVisitorPage() {
         window.matchMedia('(display-mode: standalone)').matches;
       const isIos = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
       if (isIos && !isStandalone) {
-        setMessage(uiText(locale, 'iosStandalone'));
+        setMessage(
+          uiText(locale, fromPortal ? 'portalIosNote' : 'iosStandalone'),
+        );
         return;
       }
 
+      if (typeof Notification === 'undefined') {
+        setMessage(uiText(locale, 'tokenFailed'));
+        return;
+      }
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') {
-        setMessage(uiText(locale, 'permissionDenied'));
+        // 拒否されたときだけ設定の案内を出す（iPhone のホーム画面
+        // アプリではブラウザではなく iPhone の設定が正しい案内先）。
+        // 許可ダイアログを閉じただけ（default）のときは再試行を案内する。
+        setMessage(
+          uiText(
+            locale,
+            permission === 'denied'
+              ? isIos
+                ? 'permissionDeniedIos'
+                : 'permissionDenied'
+              : 'permissionRetry',
+          ),
+        );
         return;
       }
       const fcmToken = await requestFCMToken({ shopName: event.name });
@@ -1149,6 +1249,31 @@ export default function EventVisitorPage() {
         </svg>
       </div>
 
+      {/* 共通ポータルのタイルから開かれたときだけ戻り導線を出す */}
+      {fromPortal && (
+        <div style={{ marginTop: 10 }}>
+          <a
+            href={PORTAL_HOME_URL}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: '7px 14px',
+              fontSize: 13,
+              fontWeight: 800,
+              color: VIOLET,
+              backgroundColor: '#ffffff',
+              border: `1px solid ${VIOLET}`,
+              borderRadius: 999,
+              textDecoration: 'none',
+              boxShadow: '0 2px 6px rgba(23, 18, 43, 0.08)',
+            }}
+          >
+            ‹ {uiText(locale, 'portalReturn')}
+          </a>
+        </div>
+      )}
+
       <header
         style={{
           background: HERO_GRADIENT,
@@ -1519,6 +1644,20 @@ export default function EventVisitorPage() {
       {phase === 'register' && (
         <section style={{ ...cardStyle, marginTop: 20, padding: 16 }}>
           <p style={{ fontSize: 14, margin: 0 }}>{uiText(locale, 'registerIntro')}</p>
+          {/* iPhone のブラウザタブでは通知を受け取れないため、登録ボタン
+              を押す前にホーム画面追加の案内を出す */}
+          {iosContext.isIos && !iosContext.isStandalone && (
+            <p
+              style={{
+                fontSize: 13,
+                color: '#475569',
+                margin: '10px 0 0',
+                whiteSpace: 'pre-line',
+              }}
+            >
+              {uiText(locale, fromPortal ? 'portalIosNote' : 'iosStandalone')}
+            </p>
+          )}
           {event.channels && event.channels.length > 0 && (
             <div style={{ marginTop: 16 }}>
               <p style={{ fontSize: 14, fontWeight: 700, margin: 0 }}>
@@ -1574,6 +1713,13 @@ export default function EventVisitorPage() {
       {phase === 'done' && (
         <section style={{ ...cardStyle, marginTop: 20, padding: 16 }}>
           <p style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>{uiText(locale, 'doneTitle')}</p>
+          {/* ポータルからブラウザで開かれた場合、通知はホーム画面の
+              アイコン側に届くことを伝える */}
+          {fromPortal && iosContext.isIos && !iosContext.isStandalone && (
+            <p style={{ fontSize: 13, color: '#475569', margin: '8px 0 0' }}>
+              {uiText(locale, 'portalIosNote')}
+            </p>
+          )}
           <p style={{ fontSize: 14, marginTop: 12 }}>{uiText(locale, 'dailyResetNote')}</p>
           <p style={{ fontSize: 14, marginTop: 8 }}>
             {event.resetMode === 'keep-phones'

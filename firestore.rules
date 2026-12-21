@@ -88,6 +88,11 @@ service cloud.firestore {
     match /portalChatThreads/{document=**} {
       allow read, write: if isAdmin();
     }
+    // ポータル引き継ぎの別名（memberUidAliases）は端末キーと本人キーの
+    // 結び付け。クライアント直アクセスは認めず、サーバーAPI経由のみ。
+    match /memberUidAliases/{document=**} {
+      allow read, write: if isAdmin();
+    }
 
     // Production data is normally accessed through server APIs. Direct client
     // access is reserved for the authenticated administrator test console.
