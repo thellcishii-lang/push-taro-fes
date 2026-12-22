@@ -203,7 +203,7 @@ export async function computeMemberBadgeCounts(
   const unreadCount = countUnreadNotices(notices, lastSeenAt);
   const claims = await listClaimsByMember(event.id, memberId);
   const couponCount = claims.filter((c) => c.status === 'claimed').length;
-  return { unreadCount, couponCount };
+  return { unreadCount, couponCount, iconUrl: event.appIconUrl ?? '' };
 }
 
 /**
@@ -240,7 +240,10 @@ export async function syncUnifiedPortalTile(
   const sent = await upsertUnifiedPortalTile(memberId, {
     destinationId: eventId,
     name: event.name,
-    iconUrl: '',
+    // タイルのアイコンは主催者が設定したアプリ用アイコン（来場者
+    // ページのホーム画面アイコンと同じ画像）。未設定なら空で、
+    // ポータル側は文字タイルになる。
+    iconUrl: event.appIconUrl ?? '',
     themeColor: null,
     url: eventVisitorUrl(eventId),
     unreadCount: counts.unreadCount,
@@ -249,7 +252,11 @@ export async function syncUnifiedPortalTile(
   if (sent) {
     await subscriberRef.set(
       {
-        portalBadgeSnapshot: { ...counts, syncedDate: todayJst },
+        portalBadgeSnapshot: {
+          ...counts,
+          iconUrl: event.appIconUrl ?? '',
+          syncedDate: todayJst,
+        },
         portalBadgeSyncedAt: FieldValue.serverTimestamp(),
       },
       { merge: true },
