@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   getVerifiedIdentity: vi.fn(),
   findActiveLinkByUid: vi.fn(),
   fetchPortalCoverage: vi.fn(),
+  getMemberAlias: vi.fn(),
 }));
 
 vi.mock('@/lib/rate-limit', () => ({
@@ -25,6 +26,10 @@ vi.mock('@/lib/portal-authenticator-client', async (importOriginal) => {
   return { ...actual, fetchPortalCoverage: mocks.fetchPortalCoverage };
 });
 
+vi.mock('@/lib/member-alias', () => ({
+  getMemberAlias: mocks.getMemberAlias,
+}));
+
 const { POST } = await import('./route');
 
 function request() {
@@ -40,6 +45,7 @@ beforeEach(() => {
   mocks.getVerifiedIdentity.mockResolvedValue({ uid: 'uid-1', memberId: 'member-1' });
   mocks.findActiveLinkByUid.mockResolvedValue(null);
   mocks.fetchPortalCoverage.mockResolvedValue(null);
+  mocks.getMemberAlias.mockResolvedValue(null);
 });
 
 describe('POST /api/authenticator/status', () => {
@@ -57,6 +63,7 @@ describe('POST /api/authenticator/status', () => {
       recoveryId: null,
       portalCovered: false,
       portalRecoveryId: null,
+      memberId: 'member-1',
     });
   });
 
@@ -72,6 +79,7 @@ describe('POST /api/authenticator/status', () => {
       recoveryId: null,
       portalCovered: true,
       portalRecoveryId: '8KQ3Z-9W4MD',
+      memberId: 'member-1',
     });
     expect(mocks.fetchPortalCoverage).toHaveBeenCalledWith('member-1');
   });
@@ -106,7 +114,28 @@ describe('POST /api/authenticator/status', () => {
       recoveryId: 'LOCAL12345',
       portalCovered: true,
       portalRecoveryId: '8KQ3Z-9W4MD',
+      memberId: 'member-1',
     });
+  });
+
+  it('別名が付いた端末は別名解決済み memberId でポータル判定し、それを返す', async () => {
+    mocks.getMemberAlias.mockResolvedValue('member-alias-resolved');
+    const res = await POST(request());
+    const data = await res.json();
+    expect(mocks.getMemberAlias).toHaveBeenCalledWith('member-1');
+    expect(mocks.fetchPortalCoverage).toHaveBeenCalledWith(
+      'member-alias-resolved',
+    );
+    expect(data.memberId).toBe('member-alias-resolved');
+  });
+
+  it('別名の確認に失敗したら端末キーそのままで進める', async () => {
+    mocks.getMemberAlias.mockRejectedValue(new Error('firestore down'));
+    const res = await POST(request());
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.memberId).toBe('member-1');
+    expect(mocks.fetchPortalCoverage).toHaveBeenCalledWith('member-1');
   });
 
   it('ポータル問い合わせ失敗（null）でも製品単体の連携表示は止めない', async () => {

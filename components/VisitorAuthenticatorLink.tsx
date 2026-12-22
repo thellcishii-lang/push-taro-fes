@@ -26,17 +26,11 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth } from '@/lib/firebase-client';
 import { ensureVisitorUser } from '@/lib/visitor-session';
 import { uiText } from '@/lib/ui-text';
-import {
-  buildUnifiedPortalSessionUrl,
-  memberIdForDeviceInBrowser,
-} from '@/lib/portal-link-shared';
+import { buildUnifiedPortalSessionUrl } from '@/lib/portal-link-shared';
 import type { Locale } from '@/lib/i18n';
 
 const ACCENT = '#6D28D9';
 const ON_GREEN = '#16a34a';
-
-/** 共通ポータル（Push-taro ポータル）の入口（本人キー未取得時の行き先） */
-const UNIFIED_PORTAL_URL = 'https://push-taro.com/portal';
 
 type Props = {
   locale: Locale;
@@ -102,7 +96,11 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
   const [linkedRecoveryId, setLinkedRecoveryId] = useState<string | null>(null);
   const [portalCovered, setPortalCovered] = useState(false);
   const [portalRecoveryId, setPortalRecoveryId] = useState<string | null>(null);
-  const [portalUrl, setPortalUrl] = useState(UNIFIED_PORTAL_URL);
+  // 共通ポータル入口の本人キー（状態APIが別名解決済みで返す）。
+  // ブラウザ側で uid から導くと別名解決前キーになり、タイル同期の
+  // identityKey と食い違って別会員を作り得るため、必ずサーバーから取る。
+  const [memberId, setMemberId] = useState<string | null>(null);
+  const [portalError, setPortalError] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   // 「共通ポータルとは？」の説明の開閉
@@ -164,6 +162,9 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
         ? data.portalRecoveryId
         : null,
     );
+    setMemberId(
+      typeof data?.memberId === 'string' && data.memberId ? data.memberId : null,
+    );
   };
 
   // 連携状態の取得（サインイン済みの場合のみ。未サインインならオフ扱い）
@@ -173,14 +174,9 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
         setLinkState('off');
         setPortalCovered(false);
         setPortalRecoveryId(null);
-        setPortalUrl(UNIFIED_PORTAL_URL);
+        setMemberId(null);
         return;
       }
-      // ポータルへのリンクは本人キーを紐付ける入口にする（ポータル側で
-      // 連携の確認が出て、この製品も自動で対象になる）
-      memberIdForDeviceInBrowser(user.uid)
-        .then((memberId) => setPortalUrl(buildUnifiedPortalSessionUrl(memberId)))
-        .catch(() => setPortalUrl(UNIFIED_PORTAL_URL));
       try {
         const token = await user.getIdToken();
         const res = await fetch('/api/authenticator/status', {
@@ -348,6 +344,32 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
     if (recovered) window.location.reload();
   };
 
+  // 本人キーが分かるまでは素のポータル URL を出さない。キー無しで開くと
+  // 本家はクッキーが無い場合に別の共通会員を作ってしまうため、押された
+  // 時点で本人キーを取り直してからキー付き入口へ遷移する。取れなければ
+  // 遷移せずエラーを出す。
+  const portalUrl = memberId ? buildUnifiedPortalSessionUrl(memberId) : null;
+
+  const handlePortalOpen = (clickEvent: React.MouseEvent<HTMLAnchorElement>) => {
+    if (portalUrl) return; // キー付き入口への通常の遷移（クッキーが見える）
+    clickEvent.preventDefault();
+    void (async () => {
+      try {
+        const data = await callApi('/api/authenticator/status');
+        applyStatusData(data);
+        const resolvedMemberId =
+          typeof data.memberId === 'string' && data.memberId
+            ? data.memberId
+            : null;
+        if (!resolvedMemberId) throw new Error(t('authGenericError'));
+        setPortalError('');
+        window.location.href = buildUnifiedPortalSessionUrl(resolvedMemberId);
+      } catch (err: any) {
+        setPortalError(err?.message || t('authGenericError'));
+      }
+    })();
+  };
+
   // iOS は otpauth リンクを標準の「パスワード」アプリで開くため、
   // Authenticator への登録はセットアップキー入力を主案内にする。
   const isIos =
@@ -511,9 +533,9 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
           共通ポータルの説明を開ける。 */}
       <div style={{ marginTop: 14 }}>
         <a
-          href={portalUrl}
-          target="_blank"
-          rel="noreferrer"
+          href={portalUrl ?? '#'}
+          onClick={handlePortalOpen}
+          {...(portalUrl ? { target: '_blank', rel: 'noreferrer' } : {})}
           style={{
             ...primaryButtonStyle,
             display: 'block',
@@ -524,6 +546,11 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
         >
           {t('authPortalLinkLabel')}
         </a>
+        {portalError && (
+          <p style={{ fontSize: 12, color: '#dc2626', fontWeight: 700, margin: '8px 0 0', textAlign: 'center' }}>
+            {portalError}
+          </p>
+        )}
         <button
           type="button"
           onClick={() => setPortalAboutOpen((open) => !open)}
@@ -704,9 +731,9 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
                     <p style={{ fontSize: 11, color: '#64748b', lineHeight: 1.7, margin: '0 0 12px' }}>
                       {t('authPortalNote')}{' '}
                       <a
-                        href={portalUrl}
-                        target="_blank"
-                        rel="noreferrer"
+                        href={portalUrl ?? '#'}
+                        onClick={handlePortalOpen}
+                        {...(portalUrl ? { target: '_blank', rel: 'noreferrer' } : {})}
                         style={{ color: ACCENT, fontWeight: 700 }}
                       >
                         {t('authPortalLinkLabel')}

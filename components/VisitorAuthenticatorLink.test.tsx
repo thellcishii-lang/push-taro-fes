@@ -33,17 +33,23 @@ vi.mock('@/lib/visitor-session', () => ({
 const fetchState = vi.hoisted(() => ({
   linked: false,
   recoveryId: null as string | null,
+  memberId: 'member-1' as string | null,
 }));
 
 beforeEach(() => {
   fetchState.linked = false;
   fetchState.recoveryId = null;
+  fetchState.memberId = 'member-1';
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown) => {
       const url = String(input);
       const body = url.includes('/api/authenticator/status')
-        ? { linked: fetchState.linked, recoveryId: fetchState.recoveryId }
+        ? {
+            linked: fetchState.linked,
+            recoveryId: fetchState.recoveryId,
+            memberId: fetchState.memberId,
+          }
         : url.includes('/api/authenticator/start')
           ? {
               recoveryId: '8KQ3Z-9W4MD',
@@ -107,6 +113,40 @@ describe('VisitorAuthenticatorLink', () => {
     await click(aboutButton as Element);
     expect(container.textContent).toContain('あなた専用の入口');
     expect(container.textContent).toContain('連携は任意です');
+    await act(async () => root.unmount());
+  });
+
+  it('共通ポータル入口は本人キー付きセッションURLになる', async () => {
+    const { container, root } = await renderLink('registered');
+    const portalLink = [...container.querySelectorAll('a')].find((a) =>
+      (a.getAttribute('href') || '').includes('push-taro.com/api/portal/session'),
+    );
+    expect(portalLink).toBeTruthy();
+    expect(portalLink?.getAttribute('href')).toContain('link_product=fes');
+    expect(portalLink?.getAttribute('href')).toContain('link_key=member-1');
+    await act(async () => root.unmount());
+  });
+
+  it('本人キーが取れない間は素のポータルURLを出さず、押しても遷移せずエラーが出る', async () => {
+    fetchState.memberId = null;
+    const { container, root } = await renderLink('registered');
+    const hrefs = [...container.querySelectorAll('a')].map((a) =>
+      a.getAttribute('href'),
+    );
+    expect(hrefs).not.toContain('https://push-taro.com/portal');
+    expect(
+      hrefs.some((href) =>
+        (href || '').includes('push-taro.com/api/portal/session'),
+      ),
+    ).toBe(false);
+    const portalLink = [...container.querySelectorAll('a')].find(
+      (a) => a.textContent === '共通ポータルを開く',
+    );
+    expect(portalLink?.getAttribute('href')).toBe('#');
+    await click(portalLink as Element);
+    // 取り直してもキーが無ければ遷移せず、エラー表示に倒れる
+    expect(container.textContent).toContain('エラーが発生しました');
+    expect(portalLink?.getAttribute('href')).toBe('#');
     await act(async () => root.unmount());
   });
 

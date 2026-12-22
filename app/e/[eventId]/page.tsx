@@ -34,7 +34,7 @@ import {
   type Locale,
 } from '@/lib/i18n';
 import { uiText } from '@/lib/ui-text';
-import { PORTAL_HOME_URL } from '@/lib/portal-link-shared';
+import { buildUnifiedPortalSessionUrl } from '@/lib/portal-link-shared';
 import { buildCouponGroups } from '@/lib/coupon-groups';
 import { QRCodeSVG } from 'qrcode.react';
 import { Html5Qrcode } from 'html5-qrcode';
@@ -380,6 +380,10 @@ export default function EventVisitorPage() {
   // 共通ポータルのタイルから開かれたか（「マイポータルに戻る」導線と
   // 通知案内の出し分けに使う。セッション中は保持する）
   const [fromPortal, setFromPortal] = useState(false);
+  // 本人キー（registration-status が別名解決済みで返す）。「マイポータルに
+  // 戻る」もキー付き入口で通し、素の /portal で別会員を作らない
+  const [portalMemberId, setPortalMemberId] = useState<string | null>(null);
+  const [portalReturnError, setPortalReturnError] = useState('');
   // ポータル引き継ぎトークン（検証が終わるまで登録状態の確認を待つ）
   const [handoffToken, setHandoffToken] = useState<string | null>(null);
   const [handoffReady, setHandoffReady] = useState(true);
@@ -666,6 +670,9 @@ export default function EventVisitorPage() {
         if (!res.ok || cancelled) return;
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
+        if (typeof data.memberId === 'string' && data.memberId) {
+          setPortalMemberId(data.memberId);
+        }
         const registered = data.registered === true;
         setPushEnabled(
           typeof data.pushEnabled === 'boolean' ? data.pushEnabled : registered,
@@ -735,6 +742,36 @@ export default function EventVisitorPage() {
       cancelled = true;
     };
   }, [user, event, eventId, locale, handoffReady]);
+
+  // 「マイポータルに戻る」: 本人キーがまだ取れていない場合は取り直して
+  // からキー付き入口へ遷移する（素の /portal では別会員を作り得る）。
+  // 取れなければ遷移せずエラーを出す。
+  const handlePortalReturnClick = async (
+    clickEvent: React.MouseEvent<HTMLAnchorElement>,
+  ) => {
+    if (portalMemberId) return;
+    clickEvent.preventDefault();
+    if (!user) {
+      setPortalReturnError(uiText(locale, 'authGenericError'));
+      return;
+    }
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch(`/api/events/${eventId}/registration-status`, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const data = res.ok ? await res.json().catch(() => ({})) : {};
+      if (typeof data.memberId === 'string' && data.memberId) {
+        setPortalMemberId(data.memberId);
+        setPortalReturnError('');
+        window.location.href = buildUnifiedPortalSessionUrl(data.memberId);
+      } else {
+        setPortalReturnError(uiText(locale, 'authGenericError'));
+      }
+    } catch {
+      setPortalReturnError(uiText(locale, 'authGenericError'));
+    }
+  };
 
   const handleLocaleChange = async (next: Locale) => {
     setLocale(next);
@@ -1388,7 +1425,10 @@ export default function EventVisitorPage() {
       {fromPortal && (
         <div style={{ marginTop: 10 }}>
           <a
-            href={PORTAL_HOME_URL}
+            href={
+              portalMemberId ? buildUnifiedPortalSessionUrl(portalMemberId) : '#'
+            }
+            onClick={handlePortalReturnClick}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -1406,6 +1446,11 @@ export default function EventVisitorPage() {
           >
             ‹ {uiText(locale, 'portalReturn')}
           </a>
+          {portalReturnError && (
+            <p style={{ fontSize: 12, color: '#dc2626', fontWeight: 700, margin: '8px 0 0' }}>
+              {portalReturnError}
+            </p>
+          )}
         </div>
       )}
 

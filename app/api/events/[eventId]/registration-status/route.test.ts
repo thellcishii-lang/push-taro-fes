@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   verifyIdToken: vi.fn(),
   getVisitorRegistrationStatus: vi.fn(),
+  getMemberAlias: vi.fn(),
 }));
 
 vi.mock('@/lib/firebase-admin', () => ({
@@ -19,6 +20,10 @@ vi.mock('@/lib/event-register', async (importOriginal) => {
     getVisitorRegistrationStatus: mocks.getVisitorRegistrationStatus,
   };
 });
+
+vi.mock('@/lib/member-alias', () => ({
+  getMemberAlias: mocks.getMemberAlias,
+}));
 
 const { GET } = await import('./route');
 const { memberIdForDevice } = await import('@/lib/event-coupon');
@@ -44,6 +49,7 @@ beforeEach(() => {
     pushEnabled: true,
     channels: ['ch-1'],
   });
+  mocks.getMemberAlias.mockResolvedValue(null);
 });
 
 describe('GET /api/events/[eventId]/registration-status', () => {
@@ -54,6 +60,7 @@ describe('GET /api/events/[eventId]/registration-status', () => {
       registered: true,
       pushEnabled: true,
       channels: ['ch-1'],
+      memberId: memberIdForDevice(UID),
     });
     expect(mocks.getVisitorRegistrationStatus).toHaveBeenCalledWith(
       'event-1',
@@ -74,7 +81,20 @@ describe('GET /api/events/[eventId]/registration-status', () => {
       registered: false,
       pushEnabled: false,
       channels: [],
+      memberId: memberIdForDevice(UID),
     });
+  });
+
+  it('別名が付いた端末は別名解決済み memberId を返す（タイル同期と同じキー）', async () => {
+    mocks.getMemberAlias.mockResolvedValue('member-alias-resolved');
+    const res = await GET(request(), params());
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.memberId).toBe('member-alias-resolved');
+    expect(mocks.getVisitorRegistrationStatus).toHaveBeenCalledWith(
+      'event-1',
+      'member-alias-resolved',
+    );
   });
 
   it('イベントが無ければ 404', async () => {
