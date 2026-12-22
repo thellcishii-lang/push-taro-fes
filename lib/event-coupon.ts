@@ -21,6 +21,12 @@ import { getEvent } from './event-store';
 import { normalizeLocale, parseLocalizedTexts, pickLocalizedText, resolveLocale, type Locale } from './i18n';
 import { translateText } from './translate';
 import { uiText } from './ui-text';
+import {
+  parseLpPage,
+  parsePageStyle,
+  type ExhibitorLpPage,
+  type ExhibitorPageStyle,
+} from './event-lp-page';
 
 // exhibitors / coupons はリセット・終了削除の対象外（個人情報を含まない台帳）。
 // 削除対象は EVENT_SUBCOLLECTIONS の4つ（subscribers/members/claims/redemptions）。
@@ -63,6 +69,19 @@ export interface EventExhibitor {
    * チャット画面で有効化する（支払いの記録は出店者課金の既存フロー）。
    */
   chatActive: boolean;
+  /**
+   * 店舗ページの主写真 URL（https）。LP風ページのヒーローに出す。
+   * 未設定（旧ドキュメント）は null。主写真は LP公開の必須ゲートには
+   * 含めない（lib/event-lp-page.ts）。
+   */
+  imageUrl: string | null;
+  /**
+   * LP風ページのスロット（lib/event-lp-page.ts）。未設定は null で、
+   * その場合は従来表示（移行不要）。
+   */
+  lpPage: ExhibitorLpPage | null;
+  /** ページの表示方式。'lp' は LP風表示、'standard' は従来表示。 */
+  pageStyle: ExhibitorPageStyle;
 }
 
 function mapExhibitor(
@@ -89,6 +108,14 @@ function mapExhibitor(
         ? data.chatIconUrl
         : null,
     chatActive: data.chatActive === true,
+    imageUrl:
+      typeof data.imageUrl === 'string' &&
+      data.imageUrl.startsWith('https://') &&
+      data.imageUrl.length <= 2048
+        ? data.imageUrl
+        : null,
+    lpPage: parseLpPage(data.lpPage),
+    pageStyle: parsePageStyle(data.pageStyle),
   };
 }
 
@@ -218,6 +245,43 @@ export async function updateExhibitorChatProfile(
     .update(update);
 }
 
+/**
+ * 出店者のLP風ページ（主写真・スロット・表示方式）を保存する。
+ * 渡された項目だけを書き換える。検証（スロットの厳密検証と 'lp' 化の
+ * 必須ゲート）は呼び出し側（API）が lib/event-lp-page.ts で行う前提で、
+ * ここでは保存形へ寄せるだけ（画像は https のみ。それ以外は null）。
+ */
+export async function updateExhibitorLpPage(
+  eventId: string,
+  exhibitorId: string,
+  patch: {
+    imageUrl?: string | null;
+    lpPage?: ExhibitorLpPage | null;
+    pageStyle?: ExhibitorPageStyle;
+  },
+): Promise<void> {
+  const update: Record<string, unknown> = {};
+  if (patch.imageUrl !== undefined) {
+    update.imageUrl =
+      patch.imageUrl &&
+      patch.imageUrl.startsWith('https://') &&
+      patch.imageUrl.length <= 2048
+        ? patch.imageUrl
+        : null;
+  }
+  if (patch.lpPage !== undefined) {
+    update.lpPage = patch.lpPage;
+  }
+  if (patch.pageStyle !== undefined) {
+    update.pageStyle = patch.pageStyle;
+  }
+  if (Object.keys(update).length === 0) return;
+  await eventRef(eventId)
+    .collection(EVENT_EXHIBITORS_COLLECTION)
+    .doc(exhibitorId)
+    .update(update);
+}
+
 /** 出店者の表示言語（個人の選択）を保存する。 */
 export async function updateExhibitorLanguage(
   eventId: string,
@@ -250,6 +314,9 @@ export async function createExhibitor(
     chatComment: '',
     chatIconUrl: null,
     chatActive: false,
+    imageUrl: null,
+    lpPage: null,
+    pageStyle: 'standard',
   };
   // hasAccessCode はドキュメントの accessCode フィールドから導く表示用の値で、
   // 保存するのは実フィールド（email / lang）だけ。

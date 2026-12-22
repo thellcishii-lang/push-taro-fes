@@ -10,7 +10,9 @@ import {
   getExhibitor,
   updateExhibitorChatProfile,
   updateExhibitorLanguage,
+  updateExhibitorLpPage,
 } from '@/lib/event-coupon';
+import { LpGateError, resolveLpPatch } from '@/lib/event-lp-page';
 import { validateShopChatComment } from '@/lib/event-chat-settings';
 import type { EventExhibitor } from '@/lib/event-coupon';
 import { isLocale } from '@/lib/i18n';
@@ -114,6 +116,35 @@ export async function PATCH(
     });
     if (chatComment !== undefined) updated.chatComment = chatComment;
     if (chatIconUrl !== undefined) updated.chatIconUrl = chatIconUrl;
+  }
+  if (
+    body.imageUrl !== undefined ||
+    body.lpPage !== undefined ||
+    body.pageStyle !== undefined
+  ) {
+    try {
+      const lpPatch = resolveLpPatch(body, exhibitor.lpPage);
+      await updateExhibitorLpPage(eventId, exhibitor.id, lpPatch);
+      if (lpPatch.imageUrl !== undefined) updated.imageUrl = lpPatch.imageUrl;
+      if (lpPatch.lpPage !== undefined) updated.lpPage = lpPatch.lpPage;
+      if (lpPatch.pageStyle !== undefined) {
+        updated.pageStyle = lpPatch.pageStyle;
+      }
+    } catch (error) {
+      if (error instanceof LpGateError) {
+        return NextResponse.json(
+          { error: error.message, lpMissing: error.lpMissing },
+          { status: 400 },
+        );
+      }
+      return NextResponse.json(
+        {
+          error:
+            error instanceof Error ? error.message : 'LPページの形式が不正です',
+        },
+        { status: 400 },
+      );
+    }
   }
   return NextResponse.json({ exhibitor: updated });
 }

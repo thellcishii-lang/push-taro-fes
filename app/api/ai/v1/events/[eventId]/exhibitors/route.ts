@@ -24,6 +24,9 @@ export function toAiExhibitor(exhibitor: EventExhibitor) {
     lang: exhibitor.lang,
     billingSuspended: exhibitor.billingSuspended,
     chatActive: exhibitor.chatActive,
+    imageUrl: exhibitor.imageUrl,
+    lpPage: exhibitor.lpPage,
+    pageStyle: exhibitor.pageStyle,
   };
 }
 

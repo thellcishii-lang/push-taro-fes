@@ -10,7 +10,12 @@
 //   （confirmed: true）が無ければ実行しない。
 import { NextResponse } from 'next/server';
 import { requireAiEditKey } from '@/lib/event-auth';
-import { getExhibitor, listExhibitors } from '@/lib/event-coupon';
+import {
+  getExhibitor,
+  listExhibitors,
+  updateExhibitorLpPage,
+} from '@/lib/event-coupon';
+import { LpGateError, resolveLpPatch } from '@/lib/event-lp-page';
 import {
   ExhibitorAccessError,
   deleteExhibitor,
@@ -92,15 +97,47 @@ export async function PATCH(
     typeof body.name === 'string' ? body.name : exhibitor.name;
   const email =
     typeof body.email === 'string' ? body.email : (exhibitor.email ?? '');
-  if (body.name === undefined && body.email === undefined) {
+  const hasLpFields =
+    body.imageUrl !== undefined ||
+    body.lpPage !== undefined ||
+    body.pageStyle !== undefined;
+  if (body.name === undefined && body.email === undefined && !hasLpFields) {
     return NextResponse.json(
-      { error: '変更項目がありません。name または email を指定してください。' },
+      {
+        error:
+          '変更項目がありません。name・email・imageUrl・lpPage・pageStyle のいずれかを指定してください。',
+      },
+      { status: 400 },
+    );
+  }
+
+  // LP風ページの検証（'lp' 化の必須ゲート含む）は保存前に済ませる
+  let lpPatch;
+  try {
+    lpPatch = resolveLpPatch(body, exhibitor.lpPage);
+  } catch (error) {
+    if (error instanceof LpGateError) {
+      return NextResponse.json(
+        { error: error.message, lpMissing: error.lpMissing },
+        { status: 400 },
+      );
+    }
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error ? error.message : 'LPページの形式が不正です',
+      },
       { status: 400 },
     );
   }
 
   try {
-    await updateExhibitorProfile({ eventId, exhibitorId, name, email });
+    if (body.name !== undefined || body.email !== undefined) {
+      await updateExhibitorProfile({ eventId, exhibitorId, name, email });
+    }
+    if (hasLpFields) {
+      await updateExhibitorLpPage(eventId, exhibitorId, lpPatch);
+    }
     const exhibitors = await listExhibitors(eventId);
     const updated = exhibitors.find((e) => e.id === exhibitorId);
     const summary = `出店者の基本情報を更新しました（「${updated?.name ?? name}」）`;
