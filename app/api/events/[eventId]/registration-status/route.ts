@@ -37,9 +37,13 @@ export async function GET(
   // pushEnabled は、本人の実際の購読（トークン）の有無。画面は現在の
   // 開き方ではなくこちらで「通知が有効か」を表示する。channels は
   // 現在のチャンネル選択（端末側の保持と突き合わせて復元に使う）。
+  // memberId は画面が「マイポータルに戻る」のキー付き入口に使う。
+  // memberIdFromRequest で別名解決済みで、タイル同期の identityKey と
+  // 同じキー。素の /portal へ戻すと別会員を作り得るためキー付きで通す。
   return NextResponse.json({
     registered: result.registered,
     pushEnabled: result.pushEnabled,
     channels: result.channels,
+    memberId: auth.memberId,
   });
 }

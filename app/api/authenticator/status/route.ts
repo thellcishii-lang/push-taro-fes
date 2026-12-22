@@ -11,6 +11,11 @@
  * なるため、画面は「連携済み（ポータル）」表示に切り替える。
  * ポータルへの問い合わせは fail-soft（失敗時は portalCovered=false）で、
  * 製品単体の連携表示を止めない。
+ * memberId は画面が共通ポータルの入口 URL（buildUnifiedPortalSessionUrl）を
+ * 組み立てるために返す。タイル同期（registration-status / event-register）
+ * と同じく別名解決済みの本人キーを返すこと。別名解決前の端末キーを
+ * link_key にすると、本家の索引（同期で登録したキー）と食い違い、
+ * クッキー無しの入口で別の共通会員が作られてしまう。
  */
 import { NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
@@ -23,6 +28,7 @@ import {
   fetchPortalCoverage,
   isPortalCovered,
 } from '@/lib/portal-authenticator-client';
+import { getMemberAlias } from '@/lib/member-alias';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,13 +48,19 @@ export async function POST(request: Request) {
     }
 
     const link = await findActiveLinkByUid(identity.uid);
-    const coverage = await fetchPortalCoverage(identity.memberId);
+    // ポータル引き継ぎで別名が付いた端末は、本人の memberId で判定・案内する
+    // （タイル同期の identityKey と同じキーに揃える）
+    const memberId =
+      (await getMemberAlias(identity.memberId).catch(() => null)) ??
+      identity.memberId;
+    const coverage = await fetchPortalCoverage(memberId);
     const portalCovered = isPortalCovered(coverage);
     return NextResponse.json({
       linked: !!link,
       recoveryId: link ? formatRecoveryId(link.recoveryId) : null,
       portalCovered,
       portalRecoveryId: portalCovered ? coverage?.recoveryId ?? null : null,
+      memberId,
     });
   } catch (error: any) {
     console.error('[authenticator-status] エラー:', error);
