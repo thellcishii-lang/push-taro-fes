@@ -93,6 +93,23 @@ async function click(el: Element) {
 }
 
 describe('VisitorAuthenticatorLink', () => {
+  it('共通ポータルへの入口は1つだけで、「共通ポータルとは？」で説明が開く', async () => {
+    const { container, root } = await renderLink('registered');
+    const portalLinks = [...container.querySelectorAll('a')].filter(
+      (a) => a.textContent === '共通ポータルを開く',
+    );
+    expect(portalLinks).toHaveLength(1);
+    expect(container.textContent).not.toContain('あなた専用の入口');
+    const aboutButton = [...container.querySelectorAll('button')].find((b) =>
+      (b.textContent || '').includes('共通ポータルとは？'),
+    );
+    expect(aboutButton).toBeTruthy();
+    await click(aboutButton as Element);
+    expect(container.textContent).toContain('あなた専用の入口');
+    expect(container.textContent).toContain('連携は任意です');
+    await act(async () => root.unmount());
+  });
+
   it('未連携ではトグルがオフで、引き継ぎ・連携の入口が出る', async () => {
     const { container, root } = await renderLink('registered');
     expect(container.textContent).toContain('引き継ぎ・連携');

@@ -105,6 +105,8 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
   const [portalUrl, setPortalUrl] = useState(UNIFIED_PORTAL_URL);
 
   const [modalOpen, setModalOpen] = useState(false);
+  // 「共通ポータルとは？」の説明の開閉
+  const [portalAboutOpen, setPortalAboutOpen] = useState(false);
   const [branch, setBranch] = useState<Branch>(mode === 'unregistered' ? 'recover' : 'link');
   const [setup, setSetup] = useState<{ recoveryId: string; otpauthUri: string; secretBase32: string } | null>(null);
   const [secretCopied, setSecretCopied] = useState(false);
@@ -481,62 +483,80 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
         </div>
       )}
 
-      {/* 共通ポータルの連携案内 */}
+      {/* 共通ポータルの連携案内（状態の説明だけ。ポータルへの入口は
+          下の共通ブロックに一本化） */}
       {linkState !== 'loading' && (isPortalOnly || (isOn && portalCovered)) && (
         <div style={{ marginTop: 12 }}>
           <p style={{ fontSize: 11, color: '#475569', lineHeight: 1.7, margin: '0 0 4px' }}>
             {t('authPortalCoveredNote')}
           </p>
           {isPortalOnly && (
-            <>
-              <p style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.7, margin: '0 0 8px' }}>
-                {t('authPortalUnlinkNote')}
-              </p>
-              <a
-                href={portalUrl}
-                target="_blank"
-                rel="noreferrer"
-                style={{
-                  display: 'inline-block',
-                  padding: '8px 16px',
-                  backgroundColor: '#f1f5f9',
-                  color: '#475569',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  borderRadius: 9,
-                  textDecoration: 'none',
-                }}
-              >
-                {t('authPortalLinkLabel')}
-              </a>
-            </>
+            <p style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.7, margin: 0 }}>
+              {t('authPortalUnlinkNote')}
+            </p>
           )}
         </div>
       )}
       {linkState !== 'loading' && !isOn && !portalCovered && (
         <div style={{ marginTop: 12 }}>
-          <p style={{ fontSize: 11, color: '#475569', lineHeight: 1.7, margin: '0 0 8px' }}>
+          <p style={{ fontSize: 11, color: '#475569', lineHeight: 1.7, margin: 0 }}>
             {t('authPortalNote')}
           </p>
-          <a
-            href={portalUrl}
-            target="_blank"
-            rel="noreferrer"
-            style={{
-              display: 'inline-block',
-              padding: '8px 16px',
-              backgroundColor: '#f1f5f9',
-              color: '#475569',
-              fontSize: 12,
-              fontWeight: 700,
-              borderRadius: 9,
-              textDecoration: 'none',
-            }}
-          >
-            {t('authPortalLinkLabel')}
-          </a>
         </div>
       )}
+
+      {/* 共通ポータルへの入口（このカード内ではここ1か所だけ）。
+          以前は小さなボタンと画面側のボタンが重なって2つ並び、
+          目立たなかったため、大きなボタンに一本化した。説明ボタンで
+          共通ポータルの説明を開ける。 */}
+      <div style={{ marginTop: 14 }}>
+        <a
+          href={portalUrl}
+          target="_blank"
+          rel="noreferrer"
+          style={{
+            ...primaryButtonStyle,
+            display: 'block',
+            textAlign: 'center',
+            textDecoration: 'none',
+            boxSizing: 'border-box',
+          }}
+        >
+          {t('authPortalLinkLabel')}
+        </a>
+        <button
+          type="button"
+          onClick={() => setPortalAboutOpen((open) => !open)}
+          aria-expanded={portalAboutOpen}
+          style={{
+            display: 'block',
+            margin: '8px auto 0',
+            padding: '6px 12px',
+            fontSize: 12.5,
+            fontWeight: 700,
+            color: ACCENT,
+            backgroundColor: '#ffffff',
+            border: `1px solid ${ACCENT}`,
+            borderRadius: 999,
+            cursor: 'pointer',
+          }}
+        >
+          {t('portalAboutButton')} {portalAboutOpen ? '▲' : '▼'}
+        </button>
+        {portalAboutOpen && (
+          <p
+            style={{
+              fontSize: 12.5,
+              color: '#334155',
+              lineHeight: 1.8,
+              margin: '10px 0 0',
+              whiteSpace: 'pre-line',
+            }}
+          >
+            {t('portalAboutBody')}
+          </p>
+        )}
+      </div>
 
       {/* 認証画面（モーダル） */}
       {modalOpen && (
