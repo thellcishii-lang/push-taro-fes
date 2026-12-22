@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   appendChatMessage: vi.fn(),
   consumeChatPostQuota: vi.fn(),
   getExhibitorChatActive: vi.fn(),
+  getExhibitor: vi.fn(),
+  notifyOperatorOfChatMessage: vi.fn(),
 }));
 
 vi.mock('@/lib/event-member-auth', () => ({
@@ -23,6 +25,16 @@ vi.mock('@/lib/event-member-auth', () => ({
 vi.mock('@/lib/event-store', () => ({
   getEvent: mocks.getEvent,
 }));
+vi.mock('@/lib/event-coupon', () => ({
+  getExhibitor: mocks.getExhibitor,
+}));
+vi.mock('@/lib/event-chat', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/event-chat')>();
+  return {
+    ...actual,
+    notifyOperatorOfChatMessage: mocks.notifyOperatorOfChatMessage,
+  };
+});
 vi.mock('@/lib/event-chat-store', () => ({
   getChatThread: mocks.getChatThread,
   listChatMessages: mocks.listChatMessages,
@@ -103,6 +115,8 @@ beforeEach(() => {
   mocks.markThreadRead.mockResolvedValue(undefined);
   mocks.consumeChatPostQuota.mockResolvedValue({ allowed: true });
   mocks.getExhibitorChatActive.mockResolvedValue(false);
+  mocks.getExhibitor.mockResolvedValue(null);
+  mocks.notifyOperatorOfChatMessage.mockResolvedValue(true);
   mocks.appendChatMessage.mockImplementation(
     async (_eventId: string, _thread: ChatThread, input: { text: string }) => ({
       id: 'msg-1',
@@ -193,5 +207,53 @@ describe('POST（投稿）', () => {
     const response = await POST(postRequest({ text: '  ' }), params);
     expect(response.status).toBe(400);
     expect(mocks.appendChatMessage).not.toHaveBeenCalled();
+  });
+
+  it('主催者あての投稿で主催者へプッシュする', async () => {
+    const response = await POST(postRequest({ text: '質問です' }), params);
+    expect(response.status).toBe(200);
+    expect(mocks.notifyOperatorOfChatMessage).toHaveBeenCalledWith(
+      EVENT_ID,
+      { kind: 'organizer' },
+      expect.objectContaining({
+        body: '質問です',
+        url: `/event-admin/${EVENT_ID}/chat`,
+      }),
+    );
+  });
+
+  it('出店者あての投稿でその出店者へプッシュする', async () => {
+    const event = eventWithChat();
+    event.chat.shopMode = 'free';
+    mocks.getEvent.mockResolvedValue(event);
+    mocks.getChatThread.mockResolvedValue(
+      threadWith({
+        pairType: 'member-exhibitor',
+        exhibitorId: 'shop-1',
+        memberName: 'ゆき',
+      }),
+    );
+    mocks.getExhibitor.mockResolvedValue({ id: 'shop-1', name: '店' });
+    const response = await POST(postRequest({ text: '在庫ありますか' }), params);
+    expect(response.status).toBe(200);
+    expect(mocks.notifyOperatorOfChatMessage).toHaveBeenCalledWith(
+      EVENT_ID,
+      { kind: 'exhibitor', exhibitorId: 'shop-1' },
+      expect.objectContaining({
+        title: expect.stringContaining('ゆき'),
+        body: '在庫ありますか',
+        url: `/e/${EVENT_ID}/exhibitor/chat`,
+      }),
+    );
+  });
+
+  it('保存しなかった投稿ではプッシュしない', async () => {
+    mocks.consumeChatPostQuota.mockResolvedValue({
+      allowed: false,
+      retryAfterSeconds: 42,
+    });
+    const response = await POST(postRequest({ text: '質問です' }), params);
+    expect(response.status).toBe(429);
+    expect(mocks.notifyOperatorOfChatMessage).not.toHaveBeenCalled();
   });
 });

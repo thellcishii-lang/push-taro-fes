@@ -317,7 +317,7 @@ export async function registerEventVisitor(
   // ミュート判定に失敗したときはオフ側に倒す（fail-closed: 付け直さない）。
   // 明示的な有効化（登録バナーのタップ）ではこの分岐に入らず、オフが解除される。
   if (input.source === 'heal') {
-    const portalMuted = await isPortalEventMuted(eventId, memberId).catch(
+    const portalMuted = await isPortalEventMuted(memberId, eventId).catch(
       () => true,
     );
     if (portalMuted) {
@@ -471,7 +471,7 @@ export async function getVisitorRegistrationStatus(
     : [];
   let pushEnabled = false;
   if (registered && subscriberTokens(data).length > 0) {
-    const portalMuted = await isPortalEventMuted(eventId, memberId).catch(
+    const portalMuted = await isPortalEventMuted(memberId, eventId).catch(
       () => true,
     );
     pushEnabled = !portalMuted;
@@ -513,7 +513,7 @@ export async function updateSubscriberLanguage(
   // ミュート判定に失敗したときはオフ側に倒す（fail-closed: 付け直さない）
   const portalMuted =
     tokens.length > 0
-      ? await isPortalEventMuted(eventId, memberId).catch(() => true)
+      ? await isPortalEventMuted(memberId, eventId).catch(() => true)
       : false;
   if (tokens.length > 0 && !portalMuted) {
     // 旧言語だけでなく、自分の言語以外の全トピックから外して揃え直す
@@ -573,7 +573,7 @@ export async function updateSubscriberChannels(
   // ミュート判定に失敗したときはオフ側に倒す（fail-closed: 付け直さない）
   const portalMuted =
     tokens.length > 0
-      ? await isPortalEventMuted(eventId, memberId).catch(() => true)
+      ? await isPortalEventMuted(memberId, eventId).catch(() => true)
       : false;
   if (tokens.length > 0 && !portalMuted && event.channels.length > 0) {
     const lang = normalizeLocale(data.lang, event.defaultLocale);

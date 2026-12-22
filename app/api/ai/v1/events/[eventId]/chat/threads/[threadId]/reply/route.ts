@@ -10,6 +10,7 @@
 import { NextResponse } from 'next/server';
 import { requireOrganizerAiKey } from '@/lib/event-auth';
 import {
+  memberChatThreadUrl,
   normalizeChatMessageText,
   notifyMemberOfChatReply,
 } from '@/lib/event-chat';
@@ -98,6 +99,7 @@ export async function POST(
     await notifyMemberOfChatReply(eventId, thread.memberId, {
       title: `${event.name}｜チャットに返信がありました`,
       body: text.slice(0, 80),
+      url: memberChatThreadUrl(eventId, thread.id),
     });
   }
   return NextResponse.json({
