@@ -1876,6 +1876,7 @@ export default function EventVisitorPage() {
             <VisitorAuthenticatorLink
               locale={locale}
               mode={phase === 'done' ? 'registered' : 'unregistered'}
+              eventId={eventId}
             />
             {/* 共通ポータルへの入口は VisitorAuthenticatorLink 側に一本化した
                 （以前はここにも同じボタンがあり、入口が2つ並んでいた） */}

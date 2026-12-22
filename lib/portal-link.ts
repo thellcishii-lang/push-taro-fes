@@ -20,6 +20,8 @@
  *   ときだけ送り直す。
  * - イベント終了処理（lib/event-reset.ts の finalize）: 参加者ごとに
  *   remove を送り、共通ポータル側のタイルも消す。
+ * - 参加先の追加は本人の1タップ（addParticipationToPortal）が起点。
+ *   未追加の人は自動同期せず、追加済みの人だけバッジ同期を続ける。
  */
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './firebase-admin';
@@ -33,10 +35,13 @@ import { eventVisitorUrl } from './app-origin';
 import {
   UNIFIED_PORTAL_ORIGIN,
   UNIFIED_PORTAL_PRODUCT,
+  isParticipationAddedToPortal,
   parsePortalBadgeSnapshot,
   shouldSendPortalBadgeSync,
   type PortalBadgeCounts,
 } from './portal-link-shared';
+
+export { isParticipationAddedToPortal } from './portal-link-shared';
 
 export const PORTAL_LINK_API_URL = `${UNIFIED_PORTAL_ORIGIN}/api/portal/link`;
 
@@ -206,36 +211,114 @@ export async function computeMemberBadgeCounts(
   return { unreadCount, couponCount, iconUrl: event.appIconUrl ?? '' };
 }
 
-/**
- * 共通ポータルのタイル（バッジ数）を現在の状態に合わせる。
- * 購読者レコードの portalBadgeSnapshot と現在の数を比べ、変わって
- * おらず今日すでに送れている場合は送らない（数が同じでも日が
- * 変われば送り直す）。送信できたら控えを更新する。
- * 未設定・未登録・イベント無しなら何もしない。
- */
-export async function syncUnifiedPortalTile(
-  eventId: string,
-  memberId: string,
-  options: { force?: boolean } = {},
-): Promise<void> {
-  if (!isUnifiedPortalLinkEnabled()) return;
-  const event = await getEvent(eventId);
-  if (!event) return;
-  const subscriberRef = db
+function subscriberRef(eventId: string, memberId: string) {
+  return db
     .collection('events')
     .doc(eventId)
     .collection(EVENT_SUBCOLLECTIONS.subscribers)
     .doc(memberId);
-  const subscriberSnap = await subscriberRef.get();
-  if (!subscriberSnap.exists) return;
+}
+
+/**
+ * この参加先がマイポータルへ追加済みかをサーバーの控えで判定する。
+ * 購読者レコードが無い（未登録・日次リセット済み）場合は
+ * registered: false。画面の「マイポータルに追加／追加済み」表示の
+ * 正はここ。
+ */
+export async function getPortalAddedState(
+  eventId: string,
+  memberId: string,
+): Promise<{ registered: boolean; added: boolean }> {
+  const snap = await subscriberRef(eventId, memberId).get();
+  if (!snap.exists) return { registered: false, added: false };
+  return {
+    registered: true,
+    added: isParticipationAddedToPortal(snap.data() ?? {}),
+  };
+}
+
+export type PortalAddResult =
+  | 'added'
+  | 'already-added'
+  | 'not-registered'
+  | 'failed';
+
+/**
+ * 共通ポータルのタイル（バッジ数）を現在の状態に合わせる。
+ *
+ * 追加は本人の1タップ（「マイポータルに追加」）が起点:
+ * - 未追加の人は、登録・画面を開くたびの自動同期ではタイルを送らない。
+ *   explicitAdd（追加ボタンの明示操作）のときだけ送り、送信成功後に
+ *   portalAddedAt を控える。
+ * - 追加済みの人（portalAddedAt あり、または自動同期時代の控え
+ *   portalBadgeSnapshot あり）は従来どおり自動でバッジ同期する。
+ *   購読者レコードの portalBadgeSnapshot と現在の数を比べ、変わって
+ *   おらず今日すでに送れている場合は送らない（数が同じでも日が
+ *   変われば送り直す）。送信できたら控えを更新する。
+ * 未設定・未登録・イベント無しなら何もしない。戻り値は送信したか。
+ */
+export async function syncUnifiedPortalTile(
+  eventId: string,
+  memberId: string,
+  options: { force?: boolean; explicitAdd?: boolean } = {},
+): Promise<boolean> {
+  const result = await syncPortalTileInternal(eventId, memberId, options);
+  return result.sent;
+}
+
+/**
+ * 「マイポータルに追加」の明示操作。タイルを本家へ送り、成功したら
+ * 追加済みの控え（portalAddedAt）を残す。既に追加済みでも送り直す
+ * （タイルがポータル側で欠けていた場合の自己修復を兼ねる）。
+ */
+export async function addParticipationToPortal(
+  eventId: string,
+  memberId: string,
+): Promise<PortalAddResult> {
+  const result = await syncPortalTileInternal(eventId, memberId, {
+    force: true,
+    explicitAdd: true,
+  });
+  if (result.status === 'not-registered') return 'not-registered';
+  if (!result.sent) return 'failed';
+  return result.wasAdded ? 'already-added' : 'added';
+}
+
+async function syncPortalTileInternal(
+  eventId: string,
+  memberId: string,
+  options: { force?: boolean; explicitAdd?: boolean },
+): Promise<{
+  sent: boolean;
+  wasAdded: boolean;
+  status: 'sent' | 'unchanged' | 'not-registered' | 'failed';
+}> {
+  if (!isUnifiedPortalLinkEnabled()) {
+    return { sent: false, wasAdded: false, status: 'failed' };
+  }
+  const event = await getEvent(eventId);
+  if (!event) {
+    return { sent: false, wasAdded: false, status: 'not-registered' };
+  }
+  const ref = subscriberRef(eventId, memberId);
+  const subscriberSnap = await ref.get();
+  if (!subscriberSnap.exists) {
+    return { sent: false, wasAdded: false, status: 'not-registered' };
+  }
   const subscriber = subscriberSnap.data() ?? {};
+  const added = isParticipationAddedToPortal(subscriber);
+  // 未追加の人は自動同期しない（追加は本人の1タップから）
+  if (!added && !options.explicitAdd) {
+    return { sent: false, wasAdded: false, status: 'unchanged' };
+  }
   const counts = await computeMemberBadgeCounts(event, memberId, subscriber);
   const snapshot = parsePortalBadgeSnapshot(subscriber.portalBadgeSnapshot);
   const todayJst = jstDateString(new Date());
   if (
+    !options.explicitAdd &&
     !shouldSendPortalBadgeSync(snapshot, counts, options.force ?? false, todayJst)
   ) {
-    return;
+    return { sent: false, wasAdded: added, status: 'unchanged' };
   }
   const sent = await upsertUnifiedPortalTile(memberId, {
     destinationId: eventId,
@@ -249,17 +332,24 @@ export async function syncUnifiedPortalTile(
     unreadCount: counts.unreadCount,
     couponCount: counts.couponCount,
   });
-  if (sent) {
-    await subscriberRef.set(
-      {
-        portalBadgeSnapshot: {
-          ...counts,
-          iconUrl: event.appIconUrl ?? '',
-          syncedDate: todayJst,
-        },
-        portalBadgeSyncedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true },
-    );
+  if (!sent) {
+    return { sent: false, wasAdded: added, status: 'failed' };
   }
+  await ref.set(
+    {
+      portalBadgeSnapshot: {
+        ...counts,
+        iconUrl: event.appIconUrl ?? '',
+        syncedDate: todayJst,
+      },
+      portalBadgeSyncedAt: FieldValue.serverTimestamp(),
+      // 明示追加の控え。送信が成功したときだけ付ける
+      // （付ける前に失敗したら「追加済み」と嘘をつかないため）。
+      ...(options.explicitAdd && !added
+        ? { portalAddedAt: new Date().toISOString() }
+        : {}),
+    },
+    { merge: true },
+  );
+  return { sent: true, wasAdded: added, status: 'sent' };
 }

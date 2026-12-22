@@ -18,6 +18,7 @@ import {
 } from './portal-link';
 import {
   buildUnifiedPortalSessionUrl,
+  isParticipationAddedToPortal,
   memberIdForDeviceInBrowser,
   parsePortalBadgeSnapshot,
   shouldSendPortalBadgeSync,
@@ -83,6 +84,41 @@ describe('buildUnifiedPortalSessionUrl', () => {
     expect(buildUnifiedPortalSessionUrl('abc123')).toBe(
       'https://push-taro.com/api/portal/session?link_product=fes&link_key=abc123',
     );
+  });
+  it('1タップ追加の遷移では added_destination も付ける', () => {
+    expect(
+      buildUnifiedPortalSessionUrl('abc123', {
+        addedDestinationId: 'event-1',
+      }),
+    ).toBe(
+      'https://push-taro.com/api/portal/session?link_product=fes&link_key=abc123&added_destination=event-1',
+    );
+  });
+});
+
+describe('isParticipationAddedToPortal（追加済み判定）', () => {
+  it('portalAddedAt があれば追加済み', () => {
+    expect(
+      isParticipationAddedToPortal({
+        portalAddedAt: '2026-12-22T03:00:00.000Z',
+      }),
+    ).toBe(true);
+  });
+  it('自動同期時代のバッジ控えがあれば追加済み', () => {
+    expect(
+      isParticipationAddedToPortal({
+        portalBadgeSnapshot: { unreadCount: 0, couponCount: 0 },
+      }),
+    ).toBe(true);
+  });
+  it('控えが無ければ未追加', () => {
+    expect(isParticipationAddedToPortal({})).toBe(false);
+    expect(isParticipationAddedToPortal(null)).toBe(false);
+    expect(isParticipationAddedToPortal(undefined)).toBe(false);
+    expect(isParticipationAddedToPortal({ portalAddedAt: '  ' })).toBe(false);
+    expect(
+      isParticipationAddedToPortal({ portalBadgeSnapshot: { unreadCount: 0 } }),
+    ).toBe(false);
   });
 });
 
