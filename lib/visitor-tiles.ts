@@ -29,7 +29,8 @@ export type VisitorTileId =
   | 'channels'
   | 'pdf'
   | 'links'
-  | 'language';
+  | 'language'
+  | 'link';
 
 /** タイルの補助行の種類。文言の組み立ては画面側（言語辞書）が行う。 */
 export type VisitorTileMeta =
@@ -198,6 +199,15 @@ export function buildVisitorTiles(input: VisitorTileInput): VisitorTile[] {
     kind: 'section',
     icon: '🌐',
     labelKey: 'language',
+    meta: { type: 'none' },
+  });
+  // 引き継ぎ・連携も常時出す（新しい端末・登録前でも引き継ぎの
+  // 入口に届くように。2026-12-21 E2E で独立タイル化）
+  tiles.push({
+    id: 'link',
+    kind: 'section',
+    icon: '🔐',
+    labelKey: 'linkTileTitle',
     meta: { type: 'none' },
   });
   return tiles;

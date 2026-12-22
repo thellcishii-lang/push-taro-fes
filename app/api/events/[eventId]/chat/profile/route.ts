@@ -11,8 +11,10 @@ import { db } from '@/lib/firebase-admin';
 import { EVENT_SUBCOLLECTIONS } from '@/lib/event';
 import { memberIdFromRequest } from '@/lib/event-member-auth';
 import { getEvent } from '@/lib/event-store';
-import { normalizeChatIconUrl } from '@/lib/event-chat';
+import { normalizeChatIconUrl, normalizeChatName } from '@/lib/event-chat';
 import { setChatProfileIconUrl } from '@/lib/event-chat-store';
+import { recordMemberDisplayName } from '@/lib/member-display-name';
+import { refreshMemberIconSnapshots } from '@/lib/member-friend-store';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,9 +62,20 @@ export async function PUT(
     );
   }
 
-  let iconUrl: string | null;
+  const hasIcon = 'iconUrl' in body;
+  const hasName = 'name' in body;
+  if (!hasIcon && !hasName) {
+    return NextResponse.json(
+      { error: '入力が不正です' },
+      { status: 400 },
+    );
+  }
+
+  let iconUrl: string | null = null;
+  let name = '';
   try {
-    iconUrl = normalizeChatIconUrl(body.iconUrl);
+    if (hasIcon) iconUrl = normalizeChatIconUrl(body.iconUrl);
+    if (hasName) name = normalizeChatName(body.name);
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : '入力が不正です' },
@@ -70,6 +83,14 @@ export async function PUT(
     );
   }
 
-  await setChatProfileIconUrl(eventId, auth.memberId, iconUrl);
-  return NextResponse.json({ iconUrl });
+  if (hasIcon) {
+    await setChatProfileIconUrl(eventId, auth.memberId, iconUrl);
+    // 友達側の表示（控え）へもアイコン変更を反映する
+    await refreshMemberIconSnapshots(auth.memberId, iconUrl).catch(() => {});
+  }
+  if (hasName && name) {
+    // 名前は正本へ書き戻し、友達・スレッド・発言の表示へ反映させる
+    await recordMemberDisplayName({ eventId, memberId: auth.memberId, name });
+  }
+  return NextResponse.json({ iconUrl, name });
 }

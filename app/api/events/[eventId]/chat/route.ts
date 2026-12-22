@@ -26,6 +26,7 @@ import {
 import { resolveChatIdentity } from '@/lib/member-chat';
 import { listMemberChatThreadsForMember } from '@/lib/member-chat-store';
 import { buildMemberChatThreadView } from '@/lib/member-chat-view';
+import { resolveMemberDisplayNames } from '@/lib/member-display-name';
 import {
   ensureMemberFriendSettings,
   getMemberFriendSettings,
@@ -132,6 +133,11 @@ export async function GET(
 
   // 自分のチャットアイコン（アイコン変更欄の現在値表示用）
   const myIconUrl = await getChatProfileIconUrl(eventId, auth.memberId);
+  // 自分の表示名（設定画面の現在値表示用。正本で解決する）
+  const myName =
+    (await resolveMemberDisplayNames(eventId, [auth.memberId])).get(
+      auth.memberId,
+    ) ?? '';
 
   // お客さん同士のチャット（イベントの外にあるスレッド）。
   // ハブから入れるようにここへ含める。イベントが終わっても残る会話で、
@@ -236,5 +242,6 @@ export async function GET(
     organizerComment: chat.organizerComment,
     organizerIconUrl: chat.organizerIconUrl,
     myIconUrl,
+    myName,
   });
 }
