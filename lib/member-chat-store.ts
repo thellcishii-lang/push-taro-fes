@@ -219,7 +219,8 @@ export async function appendMemberChatMessage(
  * オフなら送らない。マイポータルの購読へも中継する（FES 側の
  * トークンが無くても届く）。失敗しても投稿自体は成立させるため、
  * 例外は握って成否だけ返す。無効トークンは該当の購読レコード
- * から外す。日次リセットで購読が消えたイベント分は送らない。
+ * から外す。日次リセットで購読が消えたイベント分はFES 側へ
+ * 送らず、ポータル中継のみ行う。
  * 本人キーは memberId（端末 uid のハッシュ）だけを使う。
  */
 export async function notifyMemberOfFriendChat(
@@ -237,9 +238,22 @@ export async function notifyMemberOfFriendChat(
       ref: ReturnType<typeof subscriberRef>;
       tokens: string[];
     }[] = [];
-    // 中継の宛先として使えるイベント（通知オフでないもの）
+    // 共有イベントはスレッド作成時の控えだけに頼らない。作成時に
+    // 参加先の記録が揃っていなかったり、後から同じイベントへ
+    // 参加したりすると控えが空・古いままになり、プッシュが
+    // 一切飛ばなくなるため、送信時に引き直して合わせる。
+    const currentShared = await findSharedEventIds(
+      senderMemberId,
+      recipientId,
+    ).catch(() => [] as string[]);
+    const candidateEventIds = [
+      ...new Set([...thread.sharedEventIds, ...currentShared]),
+    ];
+    // 中継の宛先として使えるイベント（通知オフでないもの）。
+    // 購読レコードが無いイベントでも中継先には使える（ポータルだけ
+    // 入れた人に届けるため）。通知オフはレコードがある場合だけ判定。
     let relayEventId: string | null = null;
-    for (const eventId of thread.sharedEventIds) {
+    for (const eventId of candidateEventIds) {
       // オフ判定に失敗したときはオフ側に倒し、そのイベント分は送らない
       const muted = await isPortalEventMuted(recipientId, eventId).catch(
         () => true,
@@ -247,12 +261,21 @@ export async function notifyMemberOfFriendChat(
       if (muted) continue;
       const ref = subscriberRef(eventId, recipientId);
       const snap = await ref.get();
-      if (!snap.exists) continue;
       if (!relayEventId) relayEventId = eventId;
+      if (!snap.exists) continue;
       const tokens = subscriberTokens(snap.data());
       if (tokens.length > 0) perEvent.push({ eventId, ref, tokens });
     }
-    if (!relayEventId) return false;
+    if (!relayEventId) {
+      console.warn(
+        '[chat] 友達チャットプッシュの宛先なし:',
+        JSON.stringify({
+          sharedEventIds: thread.sharedEventIds,
+          currentShared,
+        }),
+      );
+      return false;
+    }
     const title = `${senderName}｜チャットにメッセージが届きました`;
     const body = chatPushPreview(input.text, input.imageUrl);
     // マイポータルの購読へも中継する（FES 側のトークンが無くても届く）
@@ -261,7 +284,13 @@ export async function notifyMemberOfFriendChat(
       body,
       destinationId: relayEventId,
     });
-    if (perEvent.length === 0) return relayed;
+    if (perEvent.length === 0) {
+      console.warn(
+        '[chat] 友達チャットプッシュ: FES側トークンなし',
+        JSON.stringify({ relayEventId, relayed }),
+      );
+      return relayed;
+    }
     const allTokens = [...new Set(perEvent.flatMap((entry) => entry.tokens))];
     const { delivered, invalidTokens } = await sendChatPushToTokens(allTokens, {
       title,

@@ -607,6 +607,9 @@ export function buildChatPushMessage(token: string, input: ChatPushInput) {
       notification: { title: input.title, body: input.body },
     },
     webpush: {
+      // 配信プッシュ・ポータル中継と同じく高優先度で送る。これが無いと
+      // 閉じている間の Web Push が後回しにされ、鳴らないことがある。
+      headers: { Urgency: 'high' },
       fcmOptions: { link: input.url },
     },
   };
@@ -658,7 +661,8 @@ export async function sendChatPushToTokens(
  * 握って成否だけ返す（呼び出し側は無視してよい）。
  * FCM が無効と返したトークン（アイコン削除などで死んだ分）は
  * 購読レコードから外し、死んだ宛先へ送り続けない。
- * 日次リセットで購読が消えていれば送らない（FES の核仕様）。
+ * 日次リセットで購読が消えていればFES 側へは送らず、
+ * ポータル中継のみ行う（日次リセットは核仕様のまま）。
  */
 export async function notifyMemberOfChatReply(
   eventId: string,
@@ -672,17 +676,20 @@ export async function notifyMemberOfChatReply(
       .collection('subscribers')
       .doc(memberId);
     const snap = await ref.get();
-    if (!snap.exists) return false;
     // オフ判定に失敗したときはオフ側に倒し、送らない
     const muted = await isPortalEventMuted(memberId, eventId).catch(
       () => true,
     );
     if (muted) return false;
+    // マイポータルの購読へも中継する（購読レコード自体が無くても、
+    // ポータルだけ入れた人にはこちらで届く）。
+    // 失敗しても本処理は止めない。
     const relayed = await relayPortalNotification(memberId, {
       title: input.title,
       body: input.body,
       destinationId: eventId,
     });
+    if (!snap.exists) return relayed;
     const tokens = subscriberTokens(snap.data());
     if (tokens.length === 0) return relayed;
     const { delivered, invalidTokens } = await sendChatPushToTokens(tokens, {
