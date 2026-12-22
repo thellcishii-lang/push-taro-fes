@@ -17,6 +17,16 @@
 //   - 文面は4言語辞書（lib/ui-text.ts）から引く。
 //   - 引き継ぎが成功したら、閉じる時に画面を読み直す（本人キーが新しい
 //     端末のものに切り替わり、登録状態の判定をやり直すため）。
+// マイポータルへの1タップ追加（登録済みビューの大きなボタン1つ）:
+//   - 未追加 … 「マイポータルに追加」。押すとサーバーが参加先タイルを
+//     本家へ送り（POST /api/portal/add）、返ってきた入口 URL へ遷移する。
+//     本家で既存の共通会員へ紐付く／無ければ作られ、追加完了の確認が
+//     ポータル画面に出る。
+//   - 追加済み … 「マイポータルに追加済み」。押すとポータルが開く。
+//   - 追加済みかどうかはサーバーの控え（GET /api/portal/add）で判定し、
+//     端末側の保存では判定しない。未登録ビューでは従来どおり
+//     「共通ポータルを開く」（引き継ぎ・連携の入口）。
+//
 //   - 共通ポータルで連携済みの人は「連携済み（ポータル）」として表示し、
 //     製品単体の連携は求めない（ポータルで1回連携すれば全製品が対象。
 //     解除はポータル側で行うため、ここではトグルを操作できない）。
@@ -36,6 +46,8 @@ type Props = {
   locale: Locale;
   /** registered: 登録済みビュー用（案内文つき） / unregistered: 登録前用（引き継ぎ入口のみ） */
   mode: 'registered' | 'unregistered';
+  /** この参加先のイベントID（マイポータルへの追加対象） */
+  eventId: string;
 };
 
 type LinkState = 'loading' | 'off' | 'on';
@@ -88,7 +100,7 @@ const ghostButtonStyle: React.CSSProperties = {
   cursor: 'pointer',
 };
 
-export function VisitorAuthenticatorLink({ locale, mode }: Props) {
+export function VisitorAuthenticatorLink({ locale, mode, eventId }: Props) {
   const t = (key: Parameters<typeof uiText>[1], values?: Record<string, string>) =>
     uiText(locale, key, values);
 
@@ -101,6 +113,9 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
   // identityKey と食い違って別会員を作り得るため、必ずサーバーから取る。
   const [memberId, setMemberId] = useState<string | null>(null);
   const [portalError, setPortalError] = useState('');
+  // マイポータルへ追加済みか（サーバーの控えで判定。null = 取得中・不明）
+  const [portalAdded, setPortalAdded] = useState<boolean | null>(null);
+  const [portalAddBusy, setPortalAddBusy] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   // 「共通ポータルとは？」の説明の開閉
@@ -189,6 +204,23 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
           applyStatusData(data);
         } else {
           setLinkState('off');
+        }
+        // マイポータルへ追加済みか（登録済みビューのボタン表示の正）。
+        // 取れなければ不明（null）のままにし、押した時点でサーバーが
+        // 判定する（追加は冪等なので二重追加にはならない）。
+        if (mode === 'registered') {
+          try {
+            const addRes = await fetch(
+              `/api/portal/add?eventId=${encodeURIComponent(eventId)}`,
+              { headers: { Authorization: `Bearer ${token}` } },
+            );
+            const addData = await addRes.json().catch(() => ({}));
+            if (addRes.ok && typeof addData.added === 'boolean') {
+              setPortalAdded(addData.added);
+            }
+          } catch {
+            // 状態が取れなくてもボタン自体は使える
+          }
         }
       } catch {
         setLinkState('off');
@@ -351,6 +383,32 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
   const portalUrl = memberId ? buildUnifiedPortalSessionUrl(memberId) : null;
 
   const handlePortalOpen = (clickEvent: React.MouseEvent<HTMLAnchorElement>) => {
+    // 登録済みで未追加（または状態不明）… サーバーに追加を実行させて
+    // から、返ってきた入口 URL（追加完了の確認つき）へ遷移する。
+    // 追加に失敗したら遷移せず失敗を出す（追加できていないのに
+    // ポータルだけ開いて「入っていない」状態にしない）。
+    if (mode === 'registered' && portalAdded !== true) {
+      clickEvent.preventDefault();
+      if (portalAddBusy) return;
+      setPortalError('');
+      setPortalAddBusy(true);
+      void (async () => {
+        try {
+          const data = await callApi('/api/portal/add', { eventId });
+          const nextUrl =
+            typeof data.portalUrl === 'string' && data.portalUrl
+              ? data.portalUrl
+              : null;
+          if (!nextUrl) throw new Error(t('portalAddFailed'));
+          setPortalAdded(true);
+          window.location.href = nextUrl;
+        } catch {
+          setPortalError(t('portalAddFailed'));
+          setPortalAddBusy(false);
+        }
+      })();
+      return;
+    }
     if (portalUrl) return; // キー付き入口への通常の遷移（クッキーが見える）
     clickEvent.preventDefault();
     void (async () => {
@@ -376,6 +434,24 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
     typeof navigator !== 'undefined' &&
     (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+
+  // ボタンの表示（登録済みビューは追加の状態で出し分ける）
+  const portalButtonLabel =
+    mode !== 'registered'
+      ? t('authPortalLinkLabel')
+      : portalAddBusy
+        ? t('portalAddBusy')
+        : portalAdded === true
+          ? t('portalAddedButton')
+          : portalAdded === false
+            ? t('portalAddButton')
+            : t('authStatusLoading');
+  const portalButtonNote =
+    mode !== 'registered'
+      ? null
+      : portalAdded === true
+        ? t('portalAddedNote')
+        : t('portalAddNote');
 
   const isOn = linkState === 'on';
   // ポータル連携で守られているが、製品単体の連携は無い状態
@@ -535,17 +611,42 @@ export function VisitorAuthenticatorLink({ locale, mode }: Props) {
         <a
           href={portalUrl ?? '#'}
           onClick={handlePortalOpen}
-          {...(portalUrl ? { target: '_blank', rel: 'noreferrer' } : {})}
+          aria-disabled={portalAddBusy || undefined}
+          {...(portalUrl && (mode !== 'registered' || portalAdded === true)
+            ? { target: '_blank', rel: 'noreferrer' }
+            : {})}
           style={{
             ...primaryButtonStyle,
             display: 'block',
             textAlign: 'center',
             textDecoration: 'none',
             boxSizing: 'border-box',
+            ...(mode === 'registered' && portalAdded === true
+              ? {
+                  backgroundColor: '#ffffff',
+                  color: '#15803d',
+                  border: '2px solid #16a34a',
+                }
+              : {}),
+            opacity: portalAddBusy ? 0.6 : 1,
           }}
         >
-          {t('authPortalLinkLabel')}
+          {mode === 'registered' && portalAdded === true ? '✓ ' : ''}
+          {portalButtonLabel}
         </a>
+        {portalButtonNote && (
+          <p
+            style={{
+              fontSize: 11.5,
+              color: '#64748b',
+              lineHeight: 1.7,
+              margin: '8px 0 0',
+              textAlign: 'center',
+            }}
+          >
+            {portalButtonNote}
+          </p>
+        )}
         {portalError && (
           <p style={{ fontSize: 12, color: '#dc2626', fontWeight: 700, margin: '8px 0 0', textAlign: 'center' }}>
             {portalError}

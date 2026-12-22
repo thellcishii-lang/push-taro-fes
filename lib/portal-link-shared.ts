@@ -26,11 +26,21 @@ export const UNIFIED_PORTAL_PRODUCT = 'fes';
 export const PORTAL_HOME_URL = 'https://push-taro.com/portal';
 
 /** 共通ポータルのセッション発行 URL（連携ボタンの行き先）を組み立てる。 */
-export function buildUnifiedPortalSessionUrl(memberId: string): string {
+export function buildUnifiedPortalSessionUrl(
+  memberId: string,
+  options?: { addedDestinationId?: string },
+): string {
   const params = new URLSearchParams({
     link_product: UNIFIED_PORTAL_PRODUCT,
     link_key: memberId,
   });
+  // 1タップ追加の遷移では、追加した参加先（イベントID）を渡す。
+  // 本家は紐付け後にそのタイルが実際に会員へ入っていることを確認
+  // してから、ポータル画面へ追加完了の確認表示を渡す（タイルが
+  // 無ければ確認表示は出ない＝嘘の完了表示をしない）。
+  if (options?.addedDestinationId) {
+    params.set('added_destination', options.addedDestinationId);
+  }
   return `${UNIFIED_PORTAL_ORIGIN}/api/portal/session?${params.toString()}`;
 }
 
@@ -115,4 +125,32 @@ export function shouldSendPortalBadgeSync(
   }
   if (todayJst && snapshot.syncedDate !== todayJst) return true;
   return false;
+}
+
+/**
+ * この参加先（イベント）がマイポータルへ追加済みか（純粋関数）。
+ *
+ * 正はサーバー側の購読者レコード:
+ * - portalAddedAt … 本人が「マイポータルに追加」を押してタイル送信が
+ *   成功した時刻（ISO 文字列）
+ * - portalBadgeSnapshot … タイル送信の控え。明示追加の形になる前に
+ *   自動同期で既にタイルが入っている人は、控えがあれば追加済みとして
+ *   扱う（既存の人のタイルを取り上げない）
+ * どちらも無ければ未追加。端末側の保存（localStorage 等）では判定しない。
+ * 日次リセットで購読者レコードごと消えた場合は未追加に戻る。
+ */
+export function isParticipationAddedToPortal(
+  subscriber: {
+    portalAddedAt?: unknown;
+    portalBadgeSnapshot?: unknown;
+  } | null | undefined,
+): boolean {
+  if (!subscriber) return false;
+  if (
+    typeof subscriber.portalAddedAt === 'string' &&
+    subscriber.portalAddedAt.trim()
+  ) {
+    return true;
+  }
+  return parsePortalBadgeSnapshot(subscriber.portalBadgeSnapshot) !== null;
 }
