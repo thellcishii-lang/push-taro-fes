@@ -40,6 +40,7 @@ describe('buildAiEditGuide', () => {
     const base = 'https://example.com/api/ai/v1/events/{eventId}';
     for (const path of [
       `GET ${base}`,
+      `GET ${base}/setup-status`,
       `GET / PUT ${base}/event-settings`,
       `GET / PUT ${base}/visitor-settings`,
       `GET / PUT ${base}/chat-settings`,
@@ -87,6 +88,9 @@ describe('buildAiEditGuide', () => {
   });
 
   it('表示名の提案作法と出店者の自分専用キー案内を含む', () => {
+    expect(guide).toContain('はじめの進め方（ガイド付きセットアップ）');
+    expect(guide).toContain('主催者の仕事は「AIの質問に答えること」と「画像を渡すこと」だけ');
+    expect(guide).toContain('コンシェルジュとして、先に用意して見せてください');
     expect(guide).toContain('表示名を変更しますか');
     expect(guide).toContain('同意なしに勝手に変えないでください');
     expect(guide).toContain('出店者の自分専用キーについて');
@@ -107,6 +111,8 @@ describe('buildAiEditConnectionMessage', () => {
       'https://example.com/api/ai/v1/events/event-1',
     );
     expect(message).toContain('X-AI-Key: pta_key12345.secret-secret-secret');
+    expect(message).toContain('/setup-status');
+    expect(message).toContain('はじめの進め方（ガイド付きセットアップ）');
   });
 
   it('キー無しではプレースホルダになる', () => {
