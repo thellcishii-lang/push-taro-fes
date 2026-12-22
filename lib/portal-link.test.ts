@@ -137,6 +137,36 @@ describe('shouldSendPortalBadgeSync', () => {
       shouldSendPortalBadgeSync({ unreadCount: 3, couponCount: 1 }, counts),
     ).toBe(true);
   });
+  it('数が同じでも送信日が今日でなければ送る', () => {
+    expect(
+      shouldSendPortalBadgeSync(
+        { ...counts, syncedDate: '2026-12-20' },
+        counts,
+        false,
+        '2026-12-21',
+      ),
+    ).toBe(true);
+    expect(
+      shouldSendPortalBadgeSync(
+        { ...counts, syncedDate: '2026-12-21' },
+        counts,
+        false,
+        '2026-12-21',
+      ),
+    ).toBe(false);
+    // 旧控え（syncedDate なし）は送り直しになる
+    expect(shouldSendPortalBadgeSync({ ...counts }, counts, false, '2026-12-21')).toBe(
+      true,
+    );
+  });
+  it('parsePortalBadgeSnapshot は syncedDate を保持する', () => {
+    expect(
+      parsePortalBadgeSnapshot({ unreadCount: 1, couponCount: 2, syncedDate: '2026-12-21' }),
+    ).toEqual({ unreadCount: 1, couponCount: 2, syncedDate: '2026-12-21' });
+    expect(
+      parsePortalBadgeSnapshot({ unreadCount: 1, couponCount: 2, syncedDate: 123 }),
+    ).toEqual({ unreadCount: 1, couponCount: 2 });
+  });
 });
 
 describe('upsertUnifiedPortalTile / removeUnifiedPortalTile の送信', () => {

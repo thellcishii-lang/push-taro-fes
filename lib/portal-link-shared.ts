@@ -51,6 +51,8 @@ export async function memberIdForDeviceInBrowser(
 export interface PortalBadgeCounts {
   unreadCount: number;
   couponCount: number;
+  /** 最後に送信できた日（JST の YYYY-MM-DD）。旧控えには無い */
+  syncedDate?: string;
 }
 
 /**
@@ -70,7 +72,11 @@ export function parsePortalBadgeSnapshot(
   ) {
     return null;
   }
-  return { unreadCount: v.unreadCount, couponCount: v.couponCount };
+  return {
+    unreadCount: v.unreadCount,
+    couponCount: v.couponCount,
+    ...(typeof v.syncedDate === 'string' ? { syncedDate: v.syncedDate } : {}),
+  };
 }
 
 /**
@@ -79,16 +85,24 @@ export function parsePortalBadgeSnapshot(
  * - 控えが無い（未同期）なら対象。
  * - 控えと現在の数が一致すれば送らない（イベントトップを開くたびの
  *   通信を、数が変わったときだけにするため）。
+ * - ただし数が同じでも、前回送信日が今日（JST）でなければ送り直す。
+ *   ポータル側で会員の付け替え等が起きてタイルが移っていない場合でも、
+ *   翌日には本人の画面を開いた時点でタイルが戻るようにするため。
  */
 export function shouldSendPortalBadgeSync(
   snapshot: PortalBadgeCounts | null,
   counts: PortalBadgeCounts,
   force: boolean = false,
+  todayJst?: string,
 ): boolean {
   if (force) return true;
   if (!snapshot) return true;
-  return (
+  if (
     snapshot.unreadCount !== counts.unreadCount ||
     snapshot.couponCount !== counts.couponCount
-  );
+  ) {
+    return true;
+  }
+  if (todayJst && snapshot.syncedDate !== todayJst) return true;
+  return false;
 }

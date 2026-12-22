@@ -23,7 +23,7 @@
  */
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './firebase-admin';
-import { EVENT_SUBCOLLECTIONS, type EventConfig } from './event';
+import { EVENT_SUBCOLLECTIONS, jstDateString, type EventConfig } from './event';
 import { getEvent } from './event-store';
 import { buildNotices, listCampaigns } from './event-push';
 import { listClaimsByMember } from './event-coupon';
@@ -209,7 +209,8 @@ export async function computeMemberBadgeCounts(
 /**
  * 共通ポータルのタイル（バッジ数）を現在の状態に合わせる。
  * 購読者レコードの portalBadgeSnapshot と現在の数を比べ、変わって
- * いなければ送らない。送信できたら控えを更新する。
+ * おらず今日すでに送れている場合は送らない（数が同じでも日が
+ * 変われば送り直す）。送信できたら控えを更新する。
  * 未設定・未登録・イベント無しなら何もしない。
  */
 export async function syncUnifiedPortalTile(
@@ -230,7 +231,10 @@ export async function syncUnifiedPortalTile(
   const subscriber = subscriberSnap.data() ?? {};
   const counts = await computeMemberBadgeCounts(event, memberId, subscriber);
   const snapshot = parsePortalBadgeSnapshot(subscriber.portalBadgeSnapshot);
-  if (!shouldSendPortalBadgeSync(snapshot, counts, options.force ?? false)) {
+  const todayJst = jstDateString(new Date());
+  if (
+    !shouldSendPortalBadgeSync(snapshot, counts, options.force ?? false, todayJst)
+  ) {
     return;
   }
   const sent = await upsertUnifiedPortalTile(memberId, {
@@ -245,7 +249,7 @@ export async function syncUnifiedPortalTile(
   if (sent) {
     await subscriberRef.set(
       {
-        portalBadgeSnapshot: counts,
+        portalBadgeSnapshot: { ...counts, syncedDate: todayJst },
         portalBadgeSyncedAt: FieldValue.serverTimestamp(),
       },
       { merge: true },
