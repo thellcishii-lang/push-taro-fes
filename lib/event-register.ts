@@ -8,12 +8,23 @@
 //   SHA-256 ハッシュ（'device:' 接頭辞付き）で、uid そのものを
 //   ドキュメントIDにしない。方式B（keep-phones）では日次リセットでも
 //   残り、イベント終了時に消去される。
-// - subscribers/{memberId}: プッシュ購読（FCMトークン）。1端末につき
-//   1購読とし、再登録はトークンの更新として扱う。日次リセットで
-//   消去される。
+// - subscribers/{memberId}: プッシュ購読（FCMトークン）。同じ人でも
+//   開く場所（ホーム画面のアプリ／ポータル経由のブラウザ／入れ直した
+//   アイコン）ごとに別のトークンになるため、トークンは集合で保持し、
+//   後から登録した場所が前の場所の通知を止めないようにする（上限
+//   MAX_SUBSCRIBER_TOKENS 件、古い順に外す）。日次リセットで消去される
+//   （FES の日次リセットは製品の核のため、購読も毎日消える。消えた後は
+//   許可済み端末が開いたときの自動付け直し（heal）で戻り、チャンネル
+//   選択は端末側の保持から復元される）。本人が通知をオフにした場合は
+//   アプリ内ポータルのミュート（lib/portal.ts）に記録し、heal で勝手に
+//   戻らないようにする。
 import { FieldValue } from 'firebase-admin/firestore';
 import { db, messaging } from './firebase-admin';
-import { isPortalEventMuted, recordPortalMembership } from './portal';
+import {
+  isPortalEventMuted,
+  recordPortalMembership,
+  setPortalEventMuted,
+} from './portal';
 import { syncUnifiedPortalTile } from './portal-link';
 import {
   EVENT_SUBCOLLECTIONS,
@@ -71,11 +82,55 @@ const REJECTION_RESPONSES: Record<
 };
 
 export type RegisterVisitorResult =
-  | { ok: true; memberId: string }
+  | { ok: true; memberId: string; pushEnabled: boolean }
   | { ok: false; status: number; error: string };
 
 function eventRef(eventId: string) {
   return db.collection('events').doc(eventId);
+}
+
+/** 1人分として保持する FCM トークンの上限（開く場所の数ぶん） */
+export const MAX_SUBSCRIBER_TOKENS = 5;
+
+/**
+ * 購読者ドキュメントから有効な FCM トークンの一覧を取り出す（純関数）。
+ * 新形式の fcmTokens（配列）と旧形式の fcmToken（単一）の両方を読む。
+ */
+export function subscriberTokens(
+  data: Record<string, unknown> | null | undefined,
+): string[] {
+  if (!data) return [];
+  const tokens: string[] = [];
+  const push = (value: unknown) => {
+    if (typeof value === 'string' && value && !tokens.includes(value)) {
+      tokens.push(value);
+    }
+  };
+  if (Array.isArray(data.fcmTokens)) {
+    for (const value of data.fcmTokens) push(value);
+  }
+  push(data.fcmToken);
+  return tokens;
+}
+
+/**
+ * 既存トークン集合へ新しいトークンを加える（純関数）。
+ * 新しいトークンは末尾（最新）へ置き、上限を超えた分は古い順に外す。
+ * 外したトークンは dropped で返し、呼び出し側がトピックから解除する。
+ */
+export function mergeSubscriberTokens(
+  existing: string[],
+  incoming: string,
+  cap: number = MAX_SUBSCRIBER_TOKENS,
+): { tokens: string[]; dropped: string[] } {
+  const tokens = existing.filter((token) => token !== incoming);
+  tokens.push(incoming);
+  const dropped: string[] = [];
+  while (tokens.length > cap) {
+    const oldest = tokens.shift();
+    if (oldest) dropped.push(oldest);
+  }
+  return { tokens, dropped };
 }
 
 /**
@@ -87,62 +142,89 @@ function eventRef(eventId: string) {
  * トークンの差し替えがあると所属がずれていくので、登録・言語変更の
  * たびにここで揃え直して自己修復する。
  *
- * - previousToken があり現在のトークンと異なる場合、旧トークンは
- *   全言語のトピックから外す（差し替え前のトークンへ送り続けない）。
- * - 現在のトークンは、自分の言語以外のトピックから外してから、
+ * トークンは「開く場所」ごとに別になるため、本人の全トークンを
+ * 同じ扱いにする。後から登録した場所が前の場所のトークンを
+ * トピックから外して通知を止めることはしない。
+ *
+ * - droppedTokens（上限超過で集合から外したトークン）は全言語の
+ *   トピックから外す。
+ * - 保持中の全トークンは、自分の言語以外のトピックから外してから、
  *   自分の言語のトピックへ登録する。
  * - 個々の解除・登録の失敗は握りつぶし（警告ログのみ）、呼び出し元の
  *   登録・言語変更自体は必ず成功させる。
  */
 async function syncLocaleTopicMembership(
   eventId: string,
-  token: string,
+  tokens: string[],
   lang: Locale,
-  previousToken?: string,
+  droppedTokens: string[] = [],
 ): Promise<void> {
-  if (previousToken && previousToken !== token) {
+  if (droppedTokens.length > 0) {
     for (const locale of SUPPORTED_LOCALES) {
       try {
         await messaging.unsubscribeFromTopic(
-          [previousToken],
+          droppedTokens,
           localeTopic(eventId, locale),
         );
       } catch (error) {
-        console.warn('[EVENT] 旧トークンのトピック解除をスキップ:', error);
+        console.warn('[EVENT] 外したトークンのトピック解除をスキップ:', error);
       }
     }
   }
+  if (tokens.length === 0) return;
   for (const locale of SUPPORTED_LOCALES) {
     if (locale === lang) continue;
     try {
-      await messaging.unsubscribeFromTopic([token], localeTopic(eventId, locale));
+      await messaging.unsubscribeFromTopic(tokens, localeTopic(eventId, locale));
     } catch (error) {
       console.warn('[EVENT] トピック解除をスキップ:', error);
     }
   }
   try {
-    await messaging.subscribeToTopic([token], localeTopic(eventId, lang));
+    await messaging.subscribeToTopic(tokens, localeTopic(eventId, lang));
   } catch (error) {
     console.warn('[EVENT] FCMトピック登録をスキップ:', error);
   }
 }
 
+/**
+ * チャンネル別 FCM トピックの所属を、本人の全トークンで揃え直す。
+ * 選択中のチャンネルは自分の言語のトピックだけに登録し、それ以外
+ * （未選択のチャンネル・他言語のトピック）は外す。droppedTokens
+ * （上限超過で集合から外したトークン）は全チャンネル・全言語から外す。
+ */
 export async function syncChannelTopicMembership(
   eventId: string,
-  token: string,
+  tokens: string[],
   lang: Locale,
   selectedIds: readonly string[],
   allIds: readonly string[],
+  droppedTokens: string[] = [],
 ): Promise<void> {
+  if (droppedTokens.length > 0) {
+    for (const channelId of allIds) {
+      for (const locale of SUPPORTED_LOCALES) {
+        try {
+          await messaging.unsubscribeFromTopic(
+            droppedTokens,
+            channelTopic(eventId, channelId, locale),
+          );
+        } catch (error) {
+          console.warn('[FES] 外したトークンのチャンネル解除をスキップ:', error);
+        }
+      }
+    }
+  }
+  if (tokens.length === 0) return;
   const selected = new Set(selectedIds);
   for (const channelId of allIds) {
     for (const locale of SUPPORTED_LOCALES) {
       const topic = channelTopic(eventId, channelId, locale);
       try {
         if (selected.has(channelId) && locale === lang) {
-          await messaging.subscribeToTopic([token], topic);
+          await messaging.subscribeToTopic(tokens, topic);
         } else {
-          await messaging.unsubscribeFromTopic([token], topic);
+          await messaging.unsubscribeFromTopic(tokens, topic);
         }
       } catch (error) {
         console.warn('[FES] チャンネルトピック同期をスキップ:', error);
@@ -159,6 +241,12 @@ export async function registerEventVisitor(
     lang?: string;
     channelIds?: string[];
     now?: Date;
+    /**
+     * 登録のきっかけ。'heal' は許可済み端末が開いたときの自動付け直しで、
+     * 本人が通知をオフにしている（ポータルミュート）場合は登録し直さない。
+     * 未指定・'explicit' は本人の明示的な有効化として扱い、オフを解除する。
+     */
+    source?: 'heal' | 'explicit';
   },
 ): Promise<RegisterVisitorResult> {
   const event = await getEvent(eventId);
@@ -195,12 +283,10 @@ export async function registerEventVisitor(
     return { ok: false, status: response.status, error: response.error };
   }
 
-  // 上書きする前に、前回のトークンを控える（トークンが差し替わっていたら
-  // 旧トークンのトピック所属も解除するため）。
   const previousData = alreadyRegistered ? subscriberSnap.data() : undefined;
-  const previousToken =
-    typeof previousData?.fcmToken === 'string' ? previousData.fcmToken : undefined;
   // チャンネル選択: 登録時に指定があればそれを、無ければ前回の選択を引き継ぐ。
+  // 日次リセット後は購読者レコード自体が消えているため、端末側で保持した
+  // 選択が channelIds として送られてくる（付け直し時の復元）。
   // どちらもイベントに実在するチャンネルだけに絞る。
   const validChannelIds = new Set(event.channels.map((c) => c.id));
   const requestedChannels = Array.isArray(input.channelIds)
@@ -225,15 +311,55 @@ export async function registerEventVisitor(
   }
   // 言語は個人の選択を優先し、無ければイベントのデフォルト言語で登録する
   const lang = normalizeLocale(input.lang, event.defaultLocale);
-  batch.set(subscriberRef, {
-    memberId,
-    fcmToken: input.fcmToken,
-    lang,
-    channels: selectedChannels,
-    registeredDate: today,
-    updatedAt: FieldValue.serverTimestamp(),
-  });
+
+  // 本人が通知をオフにしている場合、許可済み端末の自動付け直し（heal）では
+  // 勝手に戻さない。本人レコードだけ揃えて、購読には触れずに返す。
+  // ミュート判定に失敗したときはオフ側に倒す（fail-closed: 付け直さない）。
+  // 明示的な有効化（登録バナーのタップ）ではこの分岐に入らず、オフが解除される。
+  if (input.source === 'heal') {
+    const portalMuted = await isPortalEventMuted(eventId, memberId).catch(
+      () => true,
+    );
+    if (portalMuted) {
+      await batch.commit();
+      return { ok: true, memberId, pushEnabled: false };
+    }
+  }
+
+  // トークンは開く場所ごとに別になるため、既存分へ加える形で保持する
+  // （後から開いた場所が前の場所の通知を止めない）。上限を超えた古い
+  // トークンは外し、トピックからも解除する。
+  const { tokens, dropped } = mergeSubscriberTokens(
+    subscriberTokens(previousData),
+    input.fcmToken,
+  );
+  // merge で書く: 購読者ドキュメントには入場用QRの保存内容も載るため、
+  // 上書きで消さない（再登録で入場用QRが消える問題への対応）。
+  batch.set(
+    subscriberRef,
+    {
+      memberId,
+      // 旧形式の読み取り（単一トークン前提の箇所）向けに最新分も残す
+      fcmToken: input.fcmToken,
+      fcmTokens: tokens,
+      lang,
+      channels: selectedChannels,
+      registeredDate: today,
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
   await batch.commit();
+
+  // 明示的な有効化では、ポータルのミュート（通知オフ状態）も解除する。
+  // 失敗しても登録自体は成立させる（次回の明示有効化で解除される）。
+  if (input.source !== 'heal') {
+    try {
+      await setPortalEventMuted(memberId, eventId, false);
+    } catch (error) {
+      console.warn('[portal] 通知オフ状態の解除に失敗:', error);
+    }
+  }
 
   // マルチテナント（ポータル）の参加先リストへ記録する（失敗しても
   // 登録自体は成立させる）。
@@ -252,24 +378,23 @@ export async function registerEventVisitor(
   }
 
   // 配信は言語別 FCM トピック宛て。所属を毎回揃え直す（失敗しても
-  // 登録自体は成立させる）。ポータルで通知オフの間は付け直さない。
-  const portalMuted = await isPortalEventMuted(eventId, memberId).catch(
-    () => false,
-  );
-  if (!portalMuted) {
-    await syncLocaleTopicMembership(eventId, input.fcmToken, lang, previousToken);
-    if (event.channels.length > 0) {
-      await syncChannelTopicMembership(
-        eventId,
-        input.fcmToken,
-        lang,
-        selectedChannels,
-        event.channels.map((c) => c.id),
-      );
-    }
+  // 登録自体は成立させる）。全トークンを対象にし、上限超過で外した
+  // トークンは言語・チャンネルの両トピックから解除する。
+  // heal の場合は上のミュート判定を通過済み（オフならここへ来ない）。
+  // 明示有効化の場合はミュート解除済みのため、ここで再判定はしない。
+  await syncLocaleTopicMembership(eventId, tokens, lang, dropped);
+  if (event.channels.length > 0) {
+    await syncChannelTopicMembership(
+      eventId,
+      tokens,
+      lang,
+      selectedChannels,
+      event.channels.map((c) => c.id),
+      dropped,
+    );
   }
 
-  return { ok: true, memberId };
+  return { ok: true, memberId, pushEnabled: true };
 }
 
 /**
@@ -309,12 +434,19 @@ export function isCurrentSubscriber(
 }
 
 export type RegistrationStatusResult =
-  | { ok: true; registered: boolean }
+  | { ok: true; registered: boolean; pushEnabled: boolean; channels: string[] }
   | { ok: false; status: number; error: string };
 
 /**
  * 来場者本人が現在のリセット範囲で登録済みかどうか。
  * 来場者ページが、登録済みの端末に登録フローを出し直さないために使う。
+ *
+ * registered の意味は従来どおり「現在のリセット範囲の購読者レコードが
+ * あるか」（日次リセット後は false）。pushEnabled は本人の実際の購読
+ * （トークンがあり、通知オフでない）の有無で、画面は現在の開き方では
+ * なくこちらで「通知が有効か」を表示する。channels は現在のチャンネル
+ * 選択（未登録・リセット後は空。リセット後の復元は端末側の保持で行う）。
+ * ミュート判定に失敗したときはオフ側に倒す（fail-closed）。
  */
 export async function getVisitorRegistrationStatus(
   eventId: string,
@@ -329,10 +461,22 @@ export async function getVisitorRegistrationStatus(
     .collection(EVENT_SUBCOLLECTIONS.subscribers)
     .doc(memberId)
     .get();
-  return {
-    ok: true,
-    registered: snap.exists && isCurrentSubscriber(snap.data(), event, now),
-  };
+  const data = snap.exists ? snap.data() : undefined;
+  const registered = snap.exists && isCurrentSubscriber(data, event, now);
+  const channels = Array.isArray(data?.channels)
+    ? (data.channels as unknown[]).filter(
+        (id): id is string =>
+          typeof id === 'string' && event.channels.some((c) => c.id === id),
+      )
+    : [];
+  let pushEnabled = false;
+  if (registered && subscriberTokens(data).length > 0) {
+    const portalMuted = await isPortalEventMuted(eventId, memberId).catch(
+      () => true,
+    );
+    pushEnabled = !portalMuted;
+  }
+  return { ok: true, registered, pushEnabled, channels };
 }
 
 export type UpdateLanguageResult =
@@ -365,14 +509,16 @@ export async function updateSubscriberLanguage(
 
   await ref.update({ lang, updatedAt: FieldValue.serverTimestamp() });
 
-  const token = typeof data.fcmToken === 'string' ? data.fcmToken : '';
-  const portalMuted = token
-    ? await isPortalEventMuted(eventId, memberId).catch(() => false)
-    : false;
-  if (token && !portalMuted) {
+  const tokens = subscriberTokens(data);
+  // ミュート判定に失敗したときはオフ側に倒す（fail-closed: 付け直さない）
+  const portalMuted =
+    tokens.length > 0
+      ? await isPortalEventMuted(eventId, memberId).catch(() => true)
+      : false;
+  if (tokens.length > 0 && !portalMuted) {
     // 旧言語だけでなく、自分の言語以外の全トピックから外して揃え直す
     // （過去に解除が失敗して残っていても、ここで修復される）。
-    await syncLocaleTopicMembership(eventId, token, lang);
+    await syncLocaleTopicMembership(eventId, tokens, lang);
     // チャンネルのトピックも言語ごとに分かれているため、付け替える
     if (event.channels.length > 0) {
       const stored = Array.isArray(data.channels) ? (data.channels as unknown[]) : [];
@@ -382,7 +528,7 @@ export async function updateSubscriberLanguage(
       );
       await syncChannelTopicMembership(
         eventId,
-        token,
+        tokens,
         lang,
         selected,
         event.channels.map((c) => c.id),
@@ -423,21 +569,92 @@ export async function updateSubscriberChannels(
     channels: selected,
     updatedAt: FieldValue.serverTimestamp(),
   });
-  const token = typeof data.fcmToken === 'string' ? data.fcmToken : '';
-  const portalMuted = token
-    ? await isPortalEventMuted(eventId, memberId).catch(() => false)
-    : false;
-  if (token && !portalMuted && event.channels.length > 0) {
+  const tokens = subscriberTokens(data);
+  // ミュート判定に失敗したときはオフ側に倒す（fail-closed: 付け直さない）
+  const portalMuted =
+    tokens.length > 0
+      ? await isPortalEventMuted(eventId, memberId).catch(() => true)
+      : false;
+  if (tokens.length > 0 && !portalMuted && event.channels.length > 0) {
     const lang = normalizeLocale(data.lang, event.defaultLocale);
     await syncChannelTopicMembership(
       eventId,
-      token,
+      tokens,
       lang,
       selected,
       event.channels.map((c) => c.id),
     );
   }
   return { ok: true, channels: selected };
+}
+
+export type DisablePushResult =
+  | { ok: true }
+  | { ok: false; status: number; error: string };
+
+/**
+ * 本人が通知をオフにする。全トークンを言語別・チャンネル別の FCM
+ * トピックから外し、トークンを空にする。オフ状態はアプリ内ポータルの
+ * ミュート（lib/portal.ts）に記録する（日次リセットで購読者レコードが
+ * 消えても残り、許可済み端末の自動付け直し（heal）で勝手に戻らない
+ * ため）。購読者ドキュメント自体は残す（入場用QRの保存内容と
+ * チャンネル選択を消さない）。再度オンにする場合は、登録バナーの
+ * 明示的な有効化でミュートが解除され、その端末のトークンが登録される。
+ * トピック解除の失敗は握りつぶし（警告ログのみ）、オフ自体は成立させる。
+ */
+export async function disableEventPush(
+  eventId: string,
+  memberId: string,
+): Promise<DisablePushResult> {
+  const event = await getEvent(eventId);
+  if (!event) {
+    return { ok: false, status: 404, error: 'イベントが見つかりません' };
+  }
+  const ref = eventRef(eventId)
+    .collection(EVENT_SUBCOLLECTIONS.subscribers)
+    .doc(memberId);
+  const snap = await ref.get();
+  const tokens = snap.exists ? subscriberTokens(snap.data()) : [];
+
+  // 先にオフ状態を記録する（記録できない場合はオフを成立させない。
+  // 記録なしでトークンだけ消すと、次の付け直しで勝手に戻ってしまう）。
+  try {
+    await setPortalEventMuted(memberId, eventId, true);
+  } catch (error) {
+    console.warn('[portal] 通知オフ状態の記録に失敗:', error);
+    return { ok: false, status: 500, error: '通知をオフにできませんでした' };
+  }
+
+  if (tokens.length > 0) {
+    for (const locale of SUPPORTED_LOCALES) {
+      try {
+        await messaging.unsubscribeFromTopic(tokens, localeTopic(eventId, locale));
+      } catch (error) {
+        console.warn('[EVENT] 通知オフのトピック解除をスキップ:', error);
+      }
+    }
+    for (const channel of event.channels) {
+      for (const locale of SUPPORTED_LOCALES) {
+        try {
+          await messaging.unsubscribeFromTopic(
+            tokens,
+            channelTopic(eventId, channel.id, locale),
+          );
+        } catch (error) {
+          console.warn('[FES] 通知オフのチャンネル解除をスキップ:', error);
+        }
+      }
+    }
+  }
+
+  if (snap.exists) {
+    await ref.update({
+      fcmTokens: [],
+      fcmToken: '',
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+  return { ok: true };
 }
 
 /** 購読者のチャンネル選択を読む（未登録・未選択は空配列）。 */

@@ -200,8 +200,8 @@ export async function setPortalEventMuted(
 }
 
 export async function isPortalEventMuted(
-  memberId: string,
   eventId: string,
+  memberId: string,
 ): Promise<boolean> {
   const profile = await getPortalProfile(memberId);
   return profile?.mutedEventIds.includes(eventId) ?? false;

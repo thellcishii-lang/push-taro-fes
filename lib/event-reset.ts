@@ -16,10 +16,12 @@ import {
   EventConfig,
   EventResetMode,
   EventSubcollection,
+  channelTopic,
   jstDateString,
   localeTopic,
 } from './event';
-import { normalizeLocale, type Locale } from './i18n';
+import { normalizeLocale, SUPPORTED_LOCALES, type Locale } from './i18n';
+import { subscriberTokens } from './event-register';
 import { updateEvent } from './event-store';
 import { removeUnifiedPortalTiles } from './portal-link';
 import {
@@ -145,14 +147,45 @@ export function groupSubscriberTokensByLocale(
 ): Map<Locale, string[]> {
   const byLocale = new Map<Locale, string[]>();
   for (const data of docs) {
-    const token = data.fcmToken;
-    if (typeof token !== 'string' || token.length === 0) continue;
+    // 開く場所ごとの複数トークンをすべて対象にする（旧形式の単一分も含む）
+    const tokens = subscriberTokens(data);
+    if (tokens.length === 0) continue;
     const locale = normalizeLocale(data.lang);
     const list = byLocale.get(locale) ?? [];
-    list.push(token);
+    list.push(...tokens);
     byLocale.set(locale, list);
   }
   return byLocale;
+}
+
+/**
+ * 購読者ドキュメント群から、チャンネル別トピック解除用のトークンを
+ * 組み立てる（純関数）。キーはチャンネル別トピック名、値はその
+ * トピックから外すトークンの一覧。
+ *
+ * 解除対象は「イベントの全チャンネル × 全言語」のトピック。購読者の
+ * 選択（channels）だけに絞らないのは、過去に解除が失敗して残った
+ * 所属も一緒に掃除するため（所属が残ると、リセット後もチャンネル
+ * 配信が届き続けてしまう）。
+ */
+export function groupSubscriberTokensByChannelTopic(
+  docs: Array<Record<string, unknown>>,
+  eventId: string,
+  channelIds: readonly string[],
+): Map<string, string[]> {
+  const byTopic = new Map<string, string[]>();
+  if (channelIds.length === 0) return byTopic;
+  const tokens: string[] = [];
+  for (const data of docs) {
+    tokens.push(...subscriberTokens(data));
+  }
+  if (tokens.length === 0) return byTopic;
+  for (const channelId of channelIds) {
+    for (const locale of SUPPORTED_LOCALES) {
+      byTopic.set(channelTopic(eventId, channelId, locale), tokens);
+    }
+  }
+  return byTopic;
 }
 
 /**
@@ -165,6 +198,7 @@ export function groupSubscriberTokensByLocale(
 async function drainSubscribers(
   collectionRef: FirebaseFirestore.CollectionReference,
   eventId: string,
+  channelIds: readonly string[],
   budget: number,
 ): Promise<DrainResult> {
   let deleted = 0;
@@ -172,14 +206,29 @@ async function drainSubscribers(
     const limit = Math.min(DELETE_CHUNK_SIZE, budget - deleted);
     const snap = await collectionRef.limit(limit).get();
     if (snap.empty) return { deleted, exhausted: false };
-    const byLocale = groupSubscriberTokensByLocale(
-      snap.docs.map((doc) => doc.data() as Record<string, unknown>),
+    const docs = snap.docs.map(
+      (doc) => doc.data() as Record<string, unknown>,
     );
+    const byLocale = groupSubscriberTokensByLocale(docs);
     for (const [locale, tokens] of byLocale) {
       try {
         await messaging.unsubscribeFromTopic(tokens, localeTopic(eventId, locale));
       } catch (error) {
         console.warn('[EVENT] FCMトピック解除をスキップ:', error);
+      }
+    }
+    // チャンネル別トピックからも外す（言語トピックだけ外すと、
+    // リセット後もチャンネル配信が届き続けてしまうため）。
+    const byChannelTopic = groupSubscriberTokensByChannelTopic(
+      docs,
+      eventId,
+      channelIds,
+    );
+    for (const [topic, tokens] of byChannelTopic) {
+      try {
+        await messaging.unsubscribeFromTopic(tokens, topic);
+      } catch (error) {
+        console.warn('[FES] チャンネルトピック解除をスキップ:', error);
       }
     }
     const batch = db.batch();
@@ -256,7 +305,12 @@ async function executeClear(
       .collection(name);
     const result =
       name === EVENT_SUBCOLLECTIONS.subscribers
-        ? await drainSubscribers(ref, event.id, remainingBudget)
+        ? await drainSubscribers(
+            ref,
+            event.id,
+            (event.channels ?? []).map((c) => c.id),
+            remainingBudget,
+          )
         : kind === 'finalize' && name === EVENT_SUBCOLLECTIONS.members
           ? await drainMembersForFinalize(ref, event.id, remainingBudget)
           : await drainCollection(ref, remainingBudget);
