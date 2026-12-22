@@ -9,12 +9,17 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './firebase-admin';
 import type { Locale } from './i18n';
 import { translateText } from './translate';
-import { listPortalEventIds } from './portal';
+import { isPortalEventMuted, listPortalEventIds } from './portal';
 import {
   CHAT_POST_RATE_LIMIT_PER_MINUTE,
+  chatPushPreview,
   evaluateChatPostQuota,
+  friendChatThreadUrl,
   readChatRateState,
+  sendChatPushToTokens,
 } from './event-chat';
+import { subscriberTokens } from './event-register';
+import { relayPortalNotification } from './portal-notify-relay';
 import {
   MEMBER_CHAT_MESSAGE_LIST_LIMIT,
   MEMBER_CHAT_MESSAGES_SUBCOLLECTION,
@@ -204,6 +209,97 @@ export async function appendMemberChatMessage(
   const message = parseMemberChatMessage(snap.id, snap.data());
   if (!message) throw new Error('メッセージの保存に失敗しました');
   return message;
+}
+
+/**
+ * 友達チャットの新着を相手へプッシュで知らせる。
+ * スレッドはイベントの外にあるため、宛先は共有イベントの
+ * 購読レコード（events/{eventId}/subscribers/{memberId}）から集める。
+ * 通知オフ（ポータルのミュート記録）のイベント分は除き、全部
+ * オフなら送らない。マイポータルの購読へも中継する（FES 側の
+ * トークンが無くても届く）。失敗しても投稿自体は成立させるため、
+ * 例外は握って成否だけ返す。無効トークンは該当の購読レコード
+ * から外す。日次リセットで購読が消えたイベント分は送らない。
+ * 本人キーは memberId（端末 uid のハッシュ）だけを使う。
+ */
+export async function notifyMemberOfFriendChat(
+  thread: MemberChatThread,
+  senderMemberId: string,
+  input: { text: string; imageUrl?: string | null },
+): Promise<boolean> {
+  try {
+    const recipientId = otherMemberId(thread, senderMemberId);
+    if (!recipientId) return false;
+    if (thread.hiddenForMemberIds.includes(recipientId)) return false;
+    const senderName = thread.names[senderMemberId]?.trim() || '友達';
+    const perEvent: {
+      eventId: string;
+      ref: ReturnType<typeof subscriberRef>;
+      tokens: string[];
+    }[] = [];
+    // 中継の宛先として使えるイベント（通知オフでないもの）
+    let relayEventId: string | null = null;
+    for (const eventId of thread.sharedEventIds) {
+      // オフ判定に失敗したときはオフ側に倒し、そのイベント分は送らない
+      const muted = await isPortalEventMuted(recipientId, eventId).catch(
+        () => true,
+      );
+      if (muted) continue;
+      const ref = subscriberRef(eventId, recipientId);
+      const snap = await ref.get();
+      if (!snap.exists) continue;
+      if (!relayEventId) relayEventId = eventId;
+      const tokens = subscriberTokens(snap.data());
+      if (tokens.length > 0) perEvent.push({ eventId, ref, tokens });
+    }
+    if (!relayEventId) return false;
+    const title = `${senderName}｜チャットにメッセージが届きました`;
+    const body = chatPushPreview(input.text, input.imageUrl);
+    // マイポータルの購読へも中継する（FES 側のトークンが無くても届く）
+    const relayed = await relayPortalNotification(recipientId, {
+      title,
+      body,
+      destinationId: relayEventId,
+    });
+    if (perEvent.length === 0) return relayed;
+    const allTokens = [...new Set(perEvent.flatMap((entry) => entry.tokens))];
+    const { delivered, invalidTokens } = await sendChatPushToTokens(allTokens, {
+      title,
+      body,
+      url: friendChatThreadUrl(perEvent[0].eventId, thread.id),
+      iconUrl: '/icon-192x192.png',
+      kind: 'friend-chat',
+      eventId: perEvent[0].eventId,
+    });
+    if (invalidTokens.length > 0) {
+      for (const entry of perEvent) {
+        const remaining = entry.tokens.filter(
+          (token) => !invalidTokens.includes(token),
+        );
+        if (remaining.length === entry.tokens.length) continue;
+        await entry.ref
+          .update({
+            fcmTokens: remaining,
+            fcmToken: remaining[remaining.length - 1] ?? '',
+          })
+          .catch((error) =>
+            console.warn('[chat] 無効トークンの整理をスキップ:', error),
+          );
+      }
+    }
+    return delivered || relayed;
+  } catch (error) {
+    console.warn('[chat] 友達チャットプッシュをスキップ:', error);
+    return false;
+  }
+}
+
+function subscriberRef(eventId: string, memberId: string) {
+  return db
+    .collection('events')
+    .doc(eventId)
+    .collection('subscribers')
+    .doc(memberId);
 }
 
 /** スレッドの発言一覧（古い順）。 */

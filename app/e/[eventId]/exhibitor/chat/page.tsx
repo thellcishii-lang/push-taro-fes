@@ -40,6 +40,7 @@ import {
   type ChatMessageItem,
 } from '@/components/ChatMessages';
 import { ChatComposer } from '@/components/ChatComposer';
+import { OperatorChatPushButton } from '@/components/OperatorChatPushButton';
 import { useEmbeddedView } from '@/lib/chat-embed';
 
 interface ThreadItem {
@@ -543,6 +544,10 @@ export default function ExhibitorChatPage() {
               )}
             </h1>
           </div>
+
+          <OperatorChatPushButton
+            endpoint={`/api/events/${eventId}/chat/exhibitor/push-token`}
+          />
 
           {summary?.chat.shopMode === 'paid' && (
             <section style={darkCardStyle}>

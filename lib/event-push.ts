@@ -28,6 +28,7 @@ import {
 } from './i18n';
 import { translateText } from './translate';
 import { eventVisitorUrl, resolveAppOrigin } from './app-origin';
+import { relayBroadcastToPortal } from './portal-notify-relay';
 
 /**
  * プッシュ通知のタップ先 URL とアイコン URL。
@@ -548,6 +549,22 @@ export async function executeCampaign(
       sentCount,
       error: null,
     });
+
+    // マイポータルの購読へも中継する（ポータル連携済みの購読者だけ）。
+    // 中継の失敗で配信自体を失敗扱いにしない。
+    if (event) {
+      const textByLocale = new Map(texts.map((text) => [text.locale, text]));
+      await relayBroadcastToPortal(
+        event,
+        (locale) => {
+          const text = textByLocale.get(locale) ?? texts[0];
+          return { title: text.title, body: text.body };
+        },
+        { channelId: campaign.channelId },
+      ).catch((error) =>
+        console.warn('[event-push] ポータル中継をスキップ:', error),
+      );
+    }
     return { sent: true, sentCount };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
