@@ -1,7 +1,8 @@
 'use client';
 
 // app/event-admin/[eventId]/settings/AiEditSection.tsx
-// イベント設定の「AI設定」エリア（初詣ベース移植 E5）。
+// 「AI連携」画面（/event-admin/[eventId]/ai）のAI編集エリア。
+// 以前は⑤設定の中の1セクションだったが、初詣と同形に専用画面へ移した。
 // 主催者が AI編集キーを発行・失効し、接続ガイドの URL を確認し、
 // AI が行った編集の履歴を見るための画面部品。
 // キーの平文は発行直後だけ、接続メッセージとして表示する
