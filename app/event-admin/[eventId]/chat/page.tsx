@@ -47,6 +47,7 @@ import { ChatIconPicker } from '@/components/ChatIconPicker';
 import { isChatIconImageUrl } from '@/lib/chat-hub';
 import { AdminShell } from '@/components/AdminShell';
 import { CapWarningBanner } from '@/components/CapWarningBanner';
+import { AdminPasswordReset } from '@/components/AdminPasswordReset';
 import { AdminNav } from '../AdminNav';
 import {
   buildOrganizerInboxRows,
@@ -548,6 +549,7 @@ export default function EventChatAdminPage() {
               {loginMessage}
             </p>
           )}
+          <AdminPasswordReset locale={locale} email={email} />
         </section>
       </main>
     );

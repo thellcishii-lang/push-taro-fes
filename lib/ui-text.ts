@@ -2258,6 +2258,30 @@ export const ADMIN_TEXT = {
     zh: '登录失败。请确认电子邮箱和密码。',
     ko: '로그인에 실패했습니다. 이메일 주소와 비밀번호를 확인해 주세요.',
   },
+  forgotPasswordLink: {
+    ja: 'パスワードをお忘れですか',
+    en: 'Forgot your password?',
+    zh: '忘记密码了吗？',
+    ko: '비밀번호를 잊으셨나요?',
+  },
+  forgotPasswordNeedEmail: {
+    ja: '先にメールアドレスを入力してください',
+    en: 'Please enter your email address first',
+    zh: '请先输入电子邮箱',
+    ko: '먼저 이메일 주소를 입력해 주세요',
+  },
+  forgotPasswordDone: {
+    ja: 'パスワード再設定用のメールを送信しました。メールをご確認ください。',
+    en: 'We have sent you a password reset email. Please check your inbox.',
+    zh: '已发送密码重置邮件，请查收邮件。',
+    ko: '비밀번호 재설정 메일을 보냈습니다. 메일을 확인해 주세요.',
+  },
+  forgotPasswordFailed: {
+    ja: '送信に失敗しました。時間をおいて再度お試しください。',
+    en: 'Failed to send. Please try again later.',
+    zh: '发送失败。请稍后再试。',
+    ko: '전송에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+  },
   logoutButton: {
     ja: 'ログアウト',
     en: 'Log out',
