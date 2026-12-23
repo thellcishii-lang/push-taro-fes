@@ -30,6 +30,7 @@ import {
 import { adminText, uiText } from '@/lib/ui-text';
 import { AdminShell } from '@/components/AdminShell';
 import { CapWarningBanner } from '@/components/CapWarningBanner';
+import { AdminPasswordReset } from '@/components/AdminPasswordReset';
 import { AdminNav } from '../AdminNav';
 
 interface TimetableEntry {
@@ -294,6 +295,7 @@ export default function EventTimetableAdminPage() {
             </span>
           </button>
           {message && <p style={{ color: '#b91c1c', marginTop: 12, fontSize: 14 }}>{message}</p>}
+          <AdminPasswordReset locale={locale} email={email} />
         </section>
       </main>
     );

@@ -33,6 +33,8 @@ import {
 import { adminText, uiText } from '@/lib/ui-text';
 import { AdminShell } from '@/components/AdminShell';
 import { CapWarningBanner } from '@/components/CapWarningBanner';
+import { AdminPasswordReset } from '@/components/AdminPasswordReset';
+import { useAdminRefresh } from '@/components/useAdminRefresh';
 import { AdminNav } from '../AdminNav';
 
 interface CampaignAttachment {
@@ -246,6 +248,13 @@ export default function EventPushAdminPage() {
     if (user) void loadEventName();
   }, [user, loadEventName]);
 
+  // 開いたまま端末で配信テストをしても、戻った時点で履歴を最新にする。
+  useAdminRefresh(() => {
+    if (!user) return;
+    void loadCampaigns();
+    void loadEventName();
+  });
+
   const handleLogin = async () => {
     setBusy(true);
     setMessage('');
@@ -365,6 +374,7 @@ export default function EventPushAdminPage() {
             </span>
           </button>
           {message && <p style={{ color: '#b91c1c', marginTop: 12, fontSize: 14 }}>{message}</p>}
+          <AdminPasswordReset locale={locale} email={email} />
         </section>
       </main>
     );

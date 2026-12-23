@@ -39,6 +39,8 @@ import { auth } from '@/lib/firebase-client';
 import PasswordInput from '@/components/PasswordInput';
 import { AdminLanguageSelect, useAdminLocale } from '@/components/AdminLocale';
 import { CapWarningBanner } from '@/components/CapWarningBanner';
+import { AdminPasswordReset } from '@/components/AdminPasswordReset';
+import { useAdminRefresh } from '@/components/useAdminRefresh';
 import { AdminShell } from '@/components/AdminShell';
 import { VisitorQr } from '@/components/VisitorQr';
 import { AdminNav } from './[eventId]/AdminNav';
@@ -334,6 +336,12 @@ export default function EventAdminPage() {
     if (user && passwordGate === 'clear') void loadEvents();
   }, [user, passwordGate, loadEvents]);
 
+  // 開いたまま端末で登録テストをしても、戻った時点で登録者数を最新にする。
+  useAdminRefresh(() => {
+    if (!user || passwordGate !== 'clear') return;
+    void loadEvents();
+  });
+
   // 編集フォーム（#event-form）までスクロールする。カードの
   // 「イベント編集」ボタンと ?edit= ディープリンクで共用する。
   const scrollToEventForm = useCallback(() => {
@@ -503,6 +511,7 @@ export default function EventAdminPage() {
             </span>
           </button>
           {message && <p style={{ color: '#b91c1c', marginTop: 12, fontSize: 14 }}>{message}</p>}
+          <AdminPasswordReset locale={locale} email={email} />
         </section>
       </main>
     );
