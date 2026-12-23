@@ -569,7 +569,13 @@ export default function EventAdminPage() {
       email={user.email}
       onLogout={() => void signOut(auth)}
       languageSelect={<AdminLanguageSelect locale={locale} onChange={setLocale} />}
-      nav={<AdminNav current="設定" locale={locale} />}
+      nav={
+        <AdminNav
+          current="設定"
+          locale={locale}
+          aiEvents={events.map((e) => ({ id: e.id, name: e.name }))}
+        />
+      }
     >
       <h1 style={adminPageTitleStyle}>{adminText(locale, 'adminTitle')}</h1>
 

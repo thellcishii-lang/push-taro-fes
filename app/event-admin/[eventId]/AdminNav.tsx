@@ -8,11 +8,16 @@
 // 現在地はどちらもバイオレットの塗りつぶしで示す（承認済みモック準拠）。
 // 構造: イベント内の画面では、先頭に「イベント一覧」への戻りリンク、
 // その下にイベント名（見出し）、続いてイベントメニュー
-// （ダッシュボード → タイムテーブル → プッシュ＋消込 → 予約配信 → クーポン管理 → チャット → 設定）
+// （ダッシュボード → AI連携（番号なし） → ①タイムテーブル → ②プッシュ＋消込 →
+// ③予約配信 → ④クーポン管理 → ⑤設定 → ⑥チャット）
 // を並べ、今どのイベントの中にいるかがサイドバーで分かるようにする。
 // イベントのダッシュボード（/event-admin/[eventId]）を開いた時点で
 // サイドバーがこのイベントメニューに切り替わる。
-// eventId が無い場合（主催者トップ）はイベント設定のみを現在地として出す。
+// eventId が無い場合（主催者トップ）はイベント設定を現在地として出し、
+// その下に AI連携への導線を出す。AI連携はイベント単位なので、
+// aiEvents で受け取ったイベントが1つならそのイベントの画面へ直行、
+// 複数ならイベント名付きで1行ずつ並べて選べるようにする（初詣と同形）。
+// イベントが無い場合は AI連携の行を出さない。
 // 上限警告バナー（CapWarningBanner）は各画面のコンテンツ側で描画する。
 import type { ReactNode } from 'react';
 import { adminText } from '@/lib/ui-text';
@@ -95,6 +100,13 @@ const gearIcon = (
   </NavIcon>
 );
 
+const aiIcon = (
+  <NavIcon>
+    <path d="M12 3.5 13.7 8.6 19 10.3 13.7 12 12 17.1 10.3 12 5 10.3 10.3 8.6z" />
+    <path d="M18.6 15.6l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8z" />
+  </NavIcon>
+);
+
 const itemBaseStyle: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
@@ -164,6 +176,7 @@ export function AdminNav({
   current,
   locale,
   plain = false,
+  aiEvents,
 }: {
   eventId?: string;
   /** イベント内の画面で、メニューの見出しとしてそのイベント名を出す。 */
@@ -172,6 +185,8 @@ export function AdminNav({
   locale: Locale;
   /** サイドバー内ではカード枠なしにする（AdminShell が指定）。 */
   plain?: boolean;
+  /** 主催者トップ（eventId なし）でのみ使う、AI連携への導線の対象イベント。 */
+  aiEvents?: Array<{ id: string; name: string }>;
 }) {
   const items: Array<{
     key: string;
@@ -181,15 +196,31 @@ export function AdminNav({
   }> = eventId
     ? [
         { key: 'ダッシュボード', href: `/event-admin/${eventId}`, label: adminText(locale, 'navDashboard'), icon: dashboardIcon },
+        // AI連携は番号なしでダッシュボードの直下に置く（初詣と同形）。
+        { key: 'AI連携', href: `/event-admin/${eventId}/ai`, label: adminText(locale, 'navAiSettings'), icon: aiIcon },
         { key: '①', href: `/event-admin/${eventId}/timetable`, label: adminText(locale, 'navTimetable'), icon: scheduleIcon },
         { key: '②', href: `/event-admin/${eventId}/push`, label: adminText(locale, 'navPush'), icon: pushIcon },
         { key: '③', href: `/event-admin/${eventId}/schedule`, label: adminText(locale, 'navSchedule'), icon: scheduleIcon },
         { key: '④', href: `/event-admin/${eventId}/coupons`, label: adminText(locale, 'navCoupons'), icon: couponsIcon },
-        { key: '⑥', href: `/event-admin/${eventId}/chat`, label: adminText(locale, 'navChat'), icon: chatIcon },
         { key: '⑤', href: `/event-admin/${eventId}/settings`, label: adminText(locale, 'navConfig'), icon: gearIcon },
+        { key: '⑥', href: `/event-admin/${eventId}/chat`, label: adminText(locale, 'navChat'), icon: chatIcon },
       ]
     : [
         { key: '設定', href: '/event-admin', label: adminText(locale, 'navSettings'), icon: settingsIcon },
+        // AI連携はイベント単位なので、トップではイベント設定の直下に
+        // 対象イベントへの行を出す（1つなら素の「AI連携」、複数なら
+        // イベント名付きで1行ずつ）。ラベルは AI連携画面の見出しと
+        // 同じ aiSettingsTitle を使う（navAiSettings は
+        // イベント内メニュー専用）。
+        ...(aiEvents ?? []).map((ev) => ({
+          key: `AI設定:${ev.id}`,
+          href: `/event-admin/${ev.id}/ai`,
+          label:
+            (aiEvents ?? []).length > 1
+              ? `${adminText(locale, 'aiSettingsTitle')}（${ev.name}）`
+              : adminText(locale, 'aiSettingsTitle'),
+          icon: aiIcon,
+        })),
       ];
   return (
     <nav style={plain ? plainNavStyle : cardNavStyle}>

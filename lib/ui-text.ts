@@ -2582,6 +2582,12 @@ export const ADMIN_TEXT = {
     zh: '活动设置',
     ko: '이벤트 설정',
   },
+  navAiSettings: {
+    ja: 'AI連携',
+    en: 'AI integration',
+    zh: 'AI連携',
+    ko: 'AI 연동',
+  },
   navDashboard: {
     ja: 'ダッシュボード',
     en: 'Dashboard',
@@ -4186,10 +4192,16 @@ export const ADMIN_TEXT = {
     ko: '키 이름 (예: 자동 답장 AI)',
   },
   aiSettingsTitle: {
-    ja: 'AI設定',
-    en: 'AI settings',
-    zh: 'AI设置',
-    ko: 'AI 설정',
+    ja: 'AI連携',
+    en: 'AI integration',
+    zh: 'AI連携',
+    ko: 'AI 연동',
+  },
+  aiSettingsIntro: {
+    ja: 'AI編集キーを発行すると、あなたがお使いのAIにイベントの運用を任せられます。発行したキーと接続ガイドを、そのAIに渡すだけです。',
+    en: 'Issue an AI editing key to let your own AI run this event. Just hand the issued key and the connection guide to your AI.',
+    zh: '发行 AI 编辑密钥后，即可让您使用的 AI 负责活动运营。只需将发行的密钥和连接指南交给该 AI。',
+    ko: 'AI 편집 키를 발급하면 사용 중인 AI에게 이벤트 운영을 맡길 수 있습니다. 발급한 키와 연결 가이드를 그 AI에게 전달하기만 하면 됩니다.',
   },
   aiSettingsNote: {
     ja: 'あなたのAIに、イベント設定・プッシュ配信・出店者とクーポンの管理・出店者課金の発行と解約・問い合わせへの自動返信を任せるための設定です。キーを発行して、表示される接続メッセージをあなたのAIに渡してください。お金の操作と取り消せない操作は、AIがあなたに確認してから実行します。契約・オプションの申込と支払い、Stripeの設定はこの画面で行います。',
