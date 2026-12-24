@@ -11,12 +11,14 @@
 // ガイドは接続した AI が読む文章。エンドポイントの URL は
 // origin から組み立てる（純粋関数）。
 //
-// 出店者は、キー発行時に出る接続URL（{origin}/ai-connect/{key}、
-// lib/ai-connect-url.ts）をコピーして自分の AI に渡すだけ。AI が
-// 開くと、説明・最初のアクセス先・キー・ガイド全文が1つの
-// text/plain（Markdown）で返る（buildExhibitorAiConnectDocument）。
-// URL自体がキーそのものなので、扱いはキーと同じ。従来の
-// 「接続メッセージ」は URL を開けない AI 向けの予備として残す。
+// 出店者は、キー発行時に出る連携URL（{origin}/ai-connect/{token}、
+// 1回限り・24時間期限。lib/ai-connect-url.ts）をコピーして自分の AI に
+// 渡す。AI が開くと、説明・最初のアクセス先・キー・ガイド全文が
+// 返る（buildExhibitorAiConnectDocument）。
+// あわせて発行直後だけ「接続メッセージ」
+// （buildExhibitorAiConnectionMessage、実キー入り）も画面に出す。
+// 連携URLを開けない／読み取れない AI には、そちらを貼って渡す
+// （2026-12-24: URLだけの形で繋がらない AI があったため復活）。
 
 /** 自分専用キーで接続した AI 向けガイド本文を組み立てる（純粋関数）。 */
 export function buildExhibitorAiGuide(origin: string): string {
@@ -100,6 +102,7 @@ export function buildExhibitorAiGuide(origin: string): string {
 export function buildExhibitorAiConnectionMessage(input: {
   origin: string;
   key: string | null;
+  eventId?: string;
 }): string {
   const root = input.origin.replace(/\/+$/, '');
   const guideUrl = `${root}/api/ai/guide`;
@@ -109,16 +112,20 @@ export function buildExhibitorAiConnectionMessage(input: {
     '私の会社（Push-taro FES）の出店者ページ編集をお願いします。',
     '',
     'まず、次の「自分専用AI 接続ガイド」を読んでください。その接続方法とルールを把握してください。',
-    guideUrl,
+    `- 接続ガイドのURL: ${guideUrl}`,
     '',
-    '接続に使う情報は次のとおりです。',
-    `- 最初のアクセス先: ${meUrl}`,
-    `- 自分専用キー（すべてのリクエストに、ヘッダ「X-AI-Key: ${keyPart}」を付けてください）`,
+    '接続に使う情報は次のとおりです（このまま使ってください）。',
+    ...(input.eventId ? [`- イベントID: ${input.eventId}`] : []),
+    `- APIのベースURL（最初のアクセス先）: ${meUrl}`,
+    `- 自分専用キー: ${keyPart}`,
+    `- 認証ヘッダ（すべてのリクエストに付けてください）: X-AI-Key: ${keyPart}`,
     '',
-    '最初のアクセス先（ベースURL）にイベントIDは入っていません。イベントIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。ガイド中の {couponId} は、クーポン一覧を取得して得たIDに置き換えてください。',
+    'APIのベースURLにイベントIDや出店者IDは入っていません。キー自体が私（出店者本人）を指しています。イベントIDや出店者IDを推測したり、URLを組み立て直したりせず、このベースURLをそのまま使ってください。ガイド中の {couponId} は、クーポン一覧を取得して得たIDに置き換えてください。',
     '',
-    'ガイドを読んだら、まず最初のアクセス先（GET）で私の会社の情報を確認してください。',
+    `ガイドを読んだら、まず最初のアクセス先（GET ${meUrl}）を、ヘッダ「X-AI-Key: ${keyPart}」を付けて取得し、私の会社の情報（所属・プロフィール・自社クーポン）を確認してください。`,
+    'そのうえで、ガイドの「編集の進め方（基本形）」のとおり、まず下書きを作ってプレビューで見せ、私の言葉で直していってください。私の仕事は質問に答えることと画像を渡すことだけにしてください。',
     'このキーでできるのは、私の会社の情報の編集だけです。進め方や内容でわからないことがあれば、私に聞いてください。',
+    'このキーとこのメッセージは他人に教えないでください。',
   ].join('\n');
 }
 

@@ -3,13 +3,14 @@
 // （初詣ベース移植 E5。町おこし lib/event-ai-edit-guide.ts と同じ設計を
 // FES の項目・文言に適応したもの）。
 //
-// 主催者は、キー発行時に出る接続URL（{origin}/ai-connect/{key}、
-// lib/ai-connect-url.ts）をコピーして自分の AI に渡すだけ。AI が
-// 開くと、説明・実イベントID入りのベースURL・キー・ガイド全文が
-// 1つの text/plain（Markdown）で返る（buildAiConnectDocument）。
-// URL自体がキーそのものなので、扱いはキーと同じ。
-// 従来の「接続メッセージ」（buildAiEditConnectionMessage）は、
-// URLを開けない AI 向けの予備として残す。
+// 主催者は、キー発行時に出る連携URL（{origin}/ai-connect/{token}、
+// 1回限り・24時間期限。lib/ai-connect-url.ts）をコピーして自分の AI に
+// 渡す。AI が開くと、説明・実イベントID入りのベースURL・キー・
+// ガイド全文が返る（buildAiConnectDocument）。
+// あわせて発行直後だけ「接続メッセージ」
+// （buildAiEditConnectionMessage、実キー入り）も画面に出す。
+// 連携URLを開けない／読み取れない AI には、そちらを貼って渡す
+// （2026-12-24: URLだけの形で繋がらない AI があったため復活）。
 // ガイド単体は公開ページ（/ai-edit-guide）でも text/plain の
 // Markdown として配る。そちらにキー自体は載せない。
 // 出店者の自分専用キー向けの章は E3 の独立ガイド
@@ -166,24 +167,27 @@ export function buildAiEditConnectionMessage(input: {
 }): string {
   const root = input.origin.replace(/\/+$/, '');
   const guideUrl = `${root}/ai-edit-guide`;
-  const summaryUrl = `${root}/api/ai/v1/events/${encodeURIComponent(input.eventId)}`;
+  const ep = aiEditEndpoints(root, input.eventId);
   const keyPart = input.key ?? '＜管理画面で発行したキー＞';
   return [
     '私のイベント（Push-taro FES）の運用をお願いします。',
     '',
     'まず、次の「AI編集 接続ガイド」を読んでください。その接続方法とルールを把握してください。',
-    guideUrl,
+    `- 接続ガイドのURL: ${guideUrl}`,
     '',
-    '接続に使う情報は次のとおりです。',
+    '接続に使う情報は次のとおりです（このまま使ってください）。',
     `- イベントID: ${input.eventId}`,
-    `- 最初のアクセス先: ${summaryUrl}`,
-    `- AI編集キー（すべてのリクエストに、ヘッダ「X-AI-Key: ${keyPart}」を付けてください）`,
+    `- APIのベースURL: ${ep.summary}`,
+    `- セットアップ状況（最初に取得するURL）: ${ep.setupStatus}`,
+    `- AI編集キー: ${keyPart}`,
+    `- 認証ヘッダ（すべてのリクエストに付けてください）: X-AI-Key: ${keyPart}`,
     '',
-    '最初のアクセス先（ベースURL）には私のイベントIDが入っています。ガイド中の {eventId} はこのベースURLのイベントID部分です。イベントIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。',
+    'APIのベースURLには私のイベントIDが入っています。ガイド中の {eventId} はこのベースURLのイベントID部分です。イベントIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。',
     '',
-    'ガイドを読んだら、まずセットアップ状況（最初のアクセス先の /setup-status への GET）を取得して、どこまで出来ていて何が残っているかを把握してください。',
+    `ガイドを読んだら、まずセットアップ状況（GET ${ep.setupStatus}）を、ヘッダ「X-AI-Key: ${keyPart}」を付けて取得し、どこまで出来ていて何が残っているかを把握してください。`,
     'そのうえで、ガイドの「はじめの進め方（ガイド付きセットアップ）」のとおり、私に1つずつ質問して進めてください。私の仕事は質問に答えることと画像を渡すことだけにしてください。',
     '進め方や内容でわからないことがあれば、私に聞いてください。',
+    'このキーとこのメッセージは他人に教えないでください。',
   ].join('\n');
 }
 

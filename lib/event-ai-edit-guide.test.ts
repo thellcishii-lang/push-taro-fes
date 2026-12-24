@@ -106,15 +106,20 @@ describe('buildAiEditConnectionMessage', () => {
       eventId: 'event-1',
       key: 'pta_key12345.secret-secret-secret',
     });
-    expect(message).toContain('https://example.com/ai-edit-guide');
-    expect(message).toContain('イベントID: event-1');
     expect(message).toContain(
-      'https://example.com/api/ai/v1/events/event-1',
+      '- 接続ガイドのURL: https://example.com/ai-edit-guide',
     );
-    expect(message).toContain('X-AI-Key: pta_key12345.secret-secret-secret');
-    expect(message).toContain('/setup-status');
+    expect(message).toContain('- イベントID: event-1');
     expect(message).toContain(
-      '最初のアクセス先（ベースURL）には私のイベントIDが入っています。ガイド中の {eventId} はこのベースURLのイベントID部分です。イベントIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。',
+      '- APIのベースURL: https://example.com/api/ai/v1/events/event-1',
+    );
+    expect(message).toContain(
+      '- セットアップ状況（最初に取得するURL）: https://example.com/api/ai/v1/events/event-1/setup-status',
+    );
+    expect(message).toContain('- AI編集キー: pta_key12345.secret-secret-secret');
+    expect(message).toContain('X-AI-Key: pta_key12345.secret-secret-secret');
+    expect(message).toContain(
+      'APIのベースURLには私のイベントIDが入っています。ガイド中の {eventId} はこのベースURLのイベントID部分です。イベントIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。',
     );
     expect(message).toContain('はじめの進め方（ガイド付きセットアップ）');
   });
