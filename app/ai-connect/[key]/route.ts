@@ -1,26 +1,28 @@
 // app/ai-connect/[key]/route.ts
-// AI接続URL（/ai-connect/{key}）。キー発行時に画面へ出る1つのURLで、
+// AI連携URL（/ai-connect/{token}）。キー発行時に画面へ出る1つのURLで、
 // 主催者・出店者はこれをコピーして自分の AI に渡すだけ。
 // AI が開くと、説明（ガイド全文）・実イベントID入りのベースURL・
 // キー・最初の一手が入った text/plain の Markdown が返る。
 //
+// 1回限り・24時間期限（2026-12-24 石井さん決定）:
+// - URL 内はキーそのものではなく、キーに紐付く別トークン
+//   （lib/ai-connect-token.ts）。最初に成功した取得で消費され、
+//   以後・期限切れ・キー失効はすべて理由を区別しない同じ 404。
+// - HEAD とプリフェッチ（Sec-Purpose / Purpose 等）では消費しない。
+//   有効かどうかも明かさない（常に同じ空の応答）。
+//
 // セキュリティ:
-// - 認証はURL内のキーそのもの（キー以外に認証は無い）。URLはキーと
-//   同じ扱い。サーバー側で保存済みキーと照合し（主催者キーは
-//   検索用ハッシュで候補を絞り secret のハッシュで本照合する
-//   lib/event-ai-edit.ts の findAiEditKey、出店者の自分専用キーは
-//   キー内の eventId / keyId で引いて照合する
-//   lib/exhibitor-ai-key.ts の findExhibitorAiKey）、有効なキーでのみ
-//   接続情報を返す。接頭辞（pta_ / pte_）で照合先を分ける。
-// - 無効・失効済み・期限切れのキーは、理由を区別せず同じ 404 の
+// - 認証はURL内のトークンそのもの。保存は secret のハッシュのみで、
+//   キー平文はトークン secret 由来の鍵で暗号化して保存され、
+//   消費時に1回だけ復元されて暗号文は消える。
+// - 無効・消費済み・期限切れ・失効済みは、理由を区別せず同じ 404 の
 //   平文だけを返す（イベントやキーの存在を漏らさない。
-//   提示されたキーも本文に映さない）。
+//   提示されたトークンも本文に映さない）。
 // - noindex / nofollow、Cache-Control: no-store、Referrer-Policy:
-//   no-referrer で、検索・キャッシュ・参照元にキーを残さない。
-// - 取得だけではレート制限を消費せず、最終利用時刻も更新しない
+//   no-referrer で、検索・キャッシュ・参照元にトークンを残さない。
+// - レート制限は消費せず、最終利用時刻も更新しない
 //   （説明を読む行為はAPI利用ではない）。
-import { findAiEditKey } from '@/lib/event-ai-edit';
-import { findExhibitorAiKey } from '@/lib/exhibitor-ai-key';
+import { consumeAiConnectToken } from '@/lib/ai-connect-token';
 import { buildAiConnectDocument } from '@/lib/event-ai-edit-guide';
 import { buildExhibitorAiConnectDocument } from '@/lib/exhibitor-ai-guide';
 import { resolveAppOrigin } from '@/lib/app-origin';
@@ -36,9 +38,17 @@ const HEADERS = {
 } as const;
 
 const NOT_FOUND_BODY = [
-  'この接続URLは使えません。',
-  'キーが失効しているか、URLが間違っている可能性があります。',
-  '発行した人に、管理画面で新しいキーを発行して、接続URLを渡し直してもらってください。',
+  'この連携URLは使えません。',
+  '連携用URLは1度だけ開けるリンクで、発行から24時間で期限切れになります。',
+  '発行した人に、管理画面（AI連携）で新しい連携URLを発行して、渡し直してもらってください。',
+  '',
+].join('\n');
+
+// 最初の1回で全て読み取ってもらうための冒頭の注意（ガイド本文は不変）。
+const ONE_TIME_NOTICE = [
+  '※この連携URLは1度だけ開けるリンクです。このページはもう再度開けません。',
+  '以下の内容（ガイド全文・ベースURL・キー）を今この取得で全て読み取り、保存してください。',
+  '',
   '',
 ].join('\n');
 
@@ -46,25 +56,49 @@ function plain(body: string, status: number): Response {
   return new Response(body, { status, headers: HEADERS });
 }
 
+/** プリフェッチ取得か（消費してはいけない取得）。 */
+function isPrefetch(request: Request): boolean {
+  const purpose = [
+    request.headers.get('sec-purpose'),
+    request.headers.get('purpose'),
+    request.headers.get('x-purpose'),
+    request.headers.get('x-moz'),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  if (purpose.includes('prefetch') || purpose.includes('prerender')) {
+    return true;
+  }
+  return request.headers.get('next-router-prefetch') === '1';
+}
+
+/**
+ * HEAD では消費しない。有効かどうかも明かさず、常に同じ空の応答を
+ * 返す（リンク確認・プレビュー取得で1回分を潰さないため）。
+ */
+export async function HEAD(): Promise<Response> {
+  return new Response(null, { status: 200, headers: HEADERS });
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ key: string }> },
 ) {
-  const { key: rawKey } = await params;
-  let key = '';
+  // プリフェッチでは消費せず、有効かどうかも明かさない。
+  if (isPrefetch(request)) {
+    return new Response(null, { status: 204, headers: HEADERS });
+  }
+  const { key: rawToken } = await params;
+  let token = '';
   try {
-    key = decodeURIComponent(rawKey ?? '').trim();
+    token = decodeURIComponent(rawToken ?? '').trim();
   } catch {
-    key = '';
+    token = '';
   }
-  // キーの形から外れるものは照合せず同じ 404 に倒す
-  // （発行キーは base64url。空白や長すぎる値はキーではない）。
-  if (!key || key.length > 200 || /\s/.test(key)) {
-    return plain(NOT_FOUND_BODY, 404);
-  }
-  const isOrganizerKey = key.startsWith('pta_');
-  const isExhibitorKey = key.startsWith('pte_');
-  if (!isOrganizerKey && !isExhibitorKey) {
+  // トークンの形から外れるものは照合せず同じ 404 に倒す
+  // （旧形式のキー入りURLもここで倒れる。再発行が必要）。
+  if (!token || token.length > 300 || /\s/.test(token)) {
     return plain(NOT_FOUND_BODY, 404);
   }
 
@@ -78,22 +112,21 @@ export async function GET(
   }
 
   try {
-    if (isOrganizerKey) {
-      const organizer = await findAiEditKey(key);
-      if (organizer) {
-        return plain(
-          buildAiConnectDocument({ origin, eventId: organizer.eventId, key }),
-          200,
-        );
-      }
-    } else {
-      const exhibitor = await findExhibitorAiKey(key);
-      if (exhibitor) {
-        return plain(buildExhibitorAiConnectDocument({ origin, key }), 200);
-      }
+    const consumed = await consumeAiConnectToken(token);
+    if (!consumed) {
+      return plain(NOT_FOUND_BODY, 404);
     }
+    const document =
+      consumed.kind === 'organizer'
+        ? buildAiConnectDocument({
+            origin,
+            eventId: consumed.eventId,
+            key: consumed.key,
+          })
+        : buildExhibitorAiConnectDocument({ origin, key: consumed.key });
+    return plain(ONE_TIME_NOTICE + document, 200);
   } catch (error) {
-    // キーはログに残さない。詳細も本文に出さない。
+    // トークンはログに残さない。詳細も本文に出さない。
     console.error(
       '[ai-connect] 接続情報の取得に失敗しました:',
       error instanceof Error ? error.message : 'unknown error',
@@ -103,6 +136,4 @@ export async function GET(
       503,
     );
   }
-
-  return plain(NOT_FOUND_BODY, 404);
 }

@@ -1,7 +1,8 @@
 // app/api/events/[eventId]/exhibitor-ai-keys/route.ts
 // 出店者の自分専用AIキー: 自分の画面（消込画面）からの発行・一覧。
 // 実行できるのは出店者セッションだけ（自分の分のみ）。
-// キーの平文は発行直後のレスポンスで一度だけ返す（再表示できない）。
+// 発行直後のレスポンスでは平文キーは返さず、1回限り・24時間期限の
+// 連携用トークンだけを返す（画面は連携URLだけを表示する）。
 // 権限は自分のレコードだけに限定される（lib/exhibitor-ai-key.ts）。
 import { NextResponse } from 'next/server';
 import { requireEventExhibitor } from '@/lib/event-auth';
@@ -52,10 +53,14 @@ export async function POST(
     );
   }
   const issued = await issueExhibitorAiKey(eventId, guard.exhibitor.id, label);
-  // 平文キーはこの一度だけ返す。画面側は接続メッセージとして
-  // その場で表示し、保存はしない。
+  // 平文キーは返さない。画面側は連携URLだけをその場で表示し、
+  // コピーしたら表示を消す（保存はしない）。
   return NextResponse.json(
-    { keyId: issued.summary.id, key: issued.key },
+    {
+      keyId: issued.summary.id,
+      connectToken: issued.connectToken,
+      connectTokenExpiresAt: issued.connectTokenExpiresAt,
+    },
     { status: 201 },
   );
 }

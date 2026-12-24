@@ -49,6 +49,13 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // AI連携URLの1回限りトークン（events/{eventId}/aiConnectTokens）には
+    // トークンのハッシュと暗号化されたキーが入る。クライアントからの
+    // 直接アクセスは一切認めず、読み書きはサーバーAPI（Admin SDK）経由のみ。
+    match /events/{eventId}/aiConnectTokens/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
     // チャットのデータ（events/{eventId}/chatThreads ほか、
     // memberChatThreads / memberFriendships / portalChatThreads 等）は
     // 来場者同士の会話を含む。クライアントからの直接アクセスは一切

@@ -3,9 +3,10 @@
 //
 // 仕様（初詣の AI編集 v1 / 町おこし lib/event-ai-edit.ts と同じ設計を、
 // EVENT の既存キー作法に適応したもの）:
-// - 主催者は管理画面（AI連携）で「AI編集キー」を発行し、出てきた
-//   接続URL（{origin}/ai-connect/{key}）を自分の AI に渡すだけ。
-//   AI が接続URLを開くと説明・ベースURL・キーが1ページで返る
+// - 主催者は管理画面（AI連携）で「AI連携URL」を発行し、出てきた
+//   連携URL（{origin}/ai-connect/{token}。キーとは別の1回限り・
+//   24時間期限のトークン、lib/ai-connect-token.ts）を自分の AI に
+//   渡すだけ。AI が連携URLを開くと説明・ベースURL・キーが1ページで返る
 //   （app/ai-connect/[key]/route.ts）。AI は HTTPS API
 //   （/api/ai/v1/events/{eventId}/...）にヘッダ X-AI-Key で接続し、
 //   管理画面の代わりに運用（イベント設定・来場者画面設定・チャット
@@ -18,14 +19,13 @@
 //   キーも通らない。AI編集キーは /me 系を通らない）。チャットの
 //   自動返信だけは、既存のチャット用キーと AI編集キーの両方を受け
 //   付ける（lib/event-auth.ts の requireOrganizerAiKey）。
-// - キーの保存は SHA-256 ハッシュのみ（平文は発行時に1回だけ表示）。
-//   API 照合は keyId でドキュメントを直接引く。接続URLではキー単体
-//   から所属イベントを引く必要があるため、発行時に検索用ハッシュ
-//   （keyLookupHash = キー全体の SHA-256）も保存し、コレクション
-//   グループ検索で候補を絞ってから secret を本照合する
-//   （findAiEditKey。初詣・町おこしと同じ形）。keyLookupHash を
-//   持たない既存キーは接続URLでは引けないため、再発行が必要
-//   （API 照合自体は従来どおり使える）。
+// - キーの保存は SHA-256 ハッシュのみ（平文は画面に出さず、
+//   連携URLの暗号文の中だけに24時間入る）。
+//   API 照合は keyId でドキュメントを直接引く。連携URLはキーとは
+//   別の1回限りトークン（lib/ai-connect-token.ts）で、キー単体を
+//   URL に入れない。検索用ハッシュ（keyLookupHash = キー全体の
+//   SHA-256）と findAiEditKey は旧・キー入り接続URL時代の互換として
+//   残す（現行の連携URLでは使わない）。
 // - キー単位のレート制限（1分60回・1日2,000回。初詣 v1 の提案値）。
 //   カウンタは aiEditRateLimits に持つ。
 // - AI が行った変更はすべて aiEditLogs に記録し、管理画面で見られる。
@@ -38,6 +38,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './firebase-admin';
+import { prepareAiConnectToken } from './ai-connect-token';
 import type { EventConfig } from './event';
 import type { EventChatSettings } from './event-chat-settings';
 
@@ -146,7 +147,7 @@ export function aiEditSecretMatches(
 }
 
 /**
- * 接続URL用にキー単体から所属イベントを引くための検索用ハッシュ
+ * キー単体から所属イベントを引くための検索用ハッシュ（互換用）
  * （純粋関数）。キー全体の SHA-256 で、findAiEditKey が
  * コレクショングループ検索（where keyLookupHash == …）に使う。
  * secret は24バイトの乱数なので SHA-256 からの逆算は現実的でなく、
@@ -418,26 +419,47 @@ export function summarizeChatSettingsDiff(
 
 // ─── Firestore 読み書き ───
 
-/** AI編集キーを発行する。平文のキーはこの戻り値で1回だけ返す。 */
+/**
+ * AI編集キーを発行する。あわせて1回限り・24時間期限の連携用
+ * トークン（lib/ai-connect-token.ts）を同一バッチで作り、画面へは
+ * その連携URLだけを出す。平文キーはこの戻り値で1回だけ返るが、
+ * 発行APIはブラウザへ返さない（連携URLの中に暗号化して入る）。
+ */
 export async function issueAiEditKey(
   eventId: string,
   label: string,
-): Promise<{ key: string; summary: AiEditKeySummary }> {
+): Promise<{
+  key: string;
+  connectToken: string;
+  connectTokenExpiresAt: string;
+  summary: AiEditKeySummary;
+}> {
   const ref = keysRef(eventId).doc();
   const secret = randomBytes(24).toString('base64url');
   const key = `pta_${ref.id}.${secret}`;
-  await ref.set({
+  const connect = prepareAiConnectToken({
+    kind: 'organizer',
+    eventId,
+    keyId: ref.id,
+    key,
+  });
+  const batch = db.batch();
+  batch.set(ref, {
     label,
     hash: hashSecret(secret),
-    // キー単体から所属イベントを引くための検索用ハッシュ（接続URL用）。
+    // キー単体から所属イベントを引くための検索用ハッシュ。
     keyLookupHash: aiEditKeyLookupHash(key),
     createdAt: FieldValue.serverTimestamp(),
     lastUsedAt: null,
     revokedAt: null,
   });
+  batch.set(connect.ref, connect.data);
+  await batch.commit();
   const snap = await ref.get();
   return {
     key,
+    connectToken: connect.token,
+    connectTokenExpiresAt: connect.expiresAt,
     summary: {
       id: ref.id,
       label,
@@ -521,12 +543,12 @@ export interface ResolvedAiEditKey {
 }
 
 /**
- * キー単体から所属イベントを特定する（接続URL /ai-connect/{key} 用）。
+ * キー単体から所属イベントを特定する（旧・キー入り接続URL時代の
+ * 互換用。現行の連携URLは lib/ai-connect-token.ts の1回限り
+ * トークンで、ここは使わない）。
  * 検索用ハッシュ（keyLookupHash）でコレクショングループ検索して
  * 候補を絞り、本照合は従来どおり secret のハッシュで行う。
- * 失効済み・期限切れは候補から外す。keyLookupHash を持たない
- * 既存キー（この変更前に発行されたキー）は引けないため、
- * 主催者に再発行してもらう前提（API 照合は従来どおり使える）。
+ * 失効済み・期限切れは候補から外す。
  * レート制限は消費せず、最終利用時刻も更新しない。
  */
 export async function findAiEditKey(
