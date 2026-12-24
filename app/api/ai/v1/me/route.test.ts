@@ -59,5 +59,14 @@ describe('GET /api/ai/v1/me', () => {
     expect(body.event).toEqual({ id: 'event-1', name: 'テスト展示会' });
     expect(body.exhibitor).toEqual({ id: 'exhibitor-1', name: '株式会社アルファ' });
     expect(body.scope).toEqual(['profile', 'coupons', 'images']);
+    // 現状まとめ（summary / setup / next）も返る
+    expect(body.summary).toContain('株式会社アルファ');
+    expect(body.summary).toContain('主写真: 未設定');
+    expect(body.setup.pageStyle).toBe('standard');
+    expect(body.setup.hasImage).toBe(false);
+    expect(body.setup.lpMissing).toContain('キャッチコピー');
+    expect(body.next.label).toContain('必須項目');
+    // メール等の管理項目は出さない
+    expect(JSON.stringify(body)).not.toContain('a@example.com');
   });
 });

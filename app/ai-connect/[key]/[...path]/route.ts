@@ -70,6 +70,9 @@ function isPrefetch(request: Request): boolean {
  *         /summary → /api/ai/v1/events/{eventId}（現状まとめ）
  * 出店者: /me → /api/ai/v1/me、/me/profile → /api/ai/v1/me/profile、
  *         /profile → /api/ai/v1/me/profile
+ *         /summary・/setup-status（/me/ 付きも）→ /api/ai/v1/me
+ *         （主催者と同じ最初の一手の名前でも現状まとめが返る形。
+ *         出店者に setup-status 専用APIは無く、/me が現状まとめ）
  * 遡行・空・不正なセグメントは null。
  */
 export function aiConnectInternalPath(input: {
@@ -104,10 +107,17 @@ export function aiConnectInternalPath(input: {
     if (segments.length === 1 && segments[0] === 'summary') return base;
     return `${base}/${encoded.join('/')}`;
   }
-  const rest = segments[0] === 'me' ? encoded.slice(1) : encoded;
-  return rest.length === 0
-    ? '/api/ai/v1/me'
-    : `/api/ai/v1/me/${rest.join('/')}`;
+  const rest = segments[0] === 'me' ? segments.slice(1) : segments;
+  if (
+    rest.length === 0 ||
+    (rest.length === 1 &&
+      (rest[0] === 'summary' || rest[0] === 'setup-status'))
+  ) {
+    return '/api/ai/v1/me';
+  }
+  return `/api/ai/v1/me/${rest
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')}`;
 }
 
 async function handle(

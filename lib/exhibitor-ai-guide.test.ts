@@ -70,6 +70,8 @@ describe('buildExhibitorAiConnectionMessage', () => {
     expect(message).toContain('現在の状態:');
     expect(message).toContain(`- APIベースURL: ${connectUrl}`);
     expect(message).toContain(`まず GET ${connectUrl}/me`);
+    expect(message).toContain(`${connectUrl}/summary`);
+    expect(message).toContain(`${connectUrl}/setup-status`);
     expect(message).toContain('認証ヘッダーは不要です（URL自体が鍵です）');
     expect(message).toContain(
       'https://example.com/api/ai/v1/me に認証ヘッダー X-AI-Key: pte_event-1.key12345.secret-secret-secret',
@@ -82,5 +84,7 @@ describe('buildExhibitorAiConnectionMessage', () => {
     expect(guide).toContain('連携URL形式（基本）');
     expect(guide).toContain('ヘッダー形式');
     expect(guide).toContain('認証ヘッダーは不要です（URL自体が鍵です）');
+    expect(guide).toContain('/summary・/setup-status でも同じ現状まとめ');
+    expect(guide).toContain('lpMissing');
   });
 });
