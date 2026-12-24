@@ -86,7 +86,7 @@ describe('GET /api/events/[eventId]/exhibitor-ai-keys', () => {
 });
 
 describe('POST /api/events/[eventId]/exhibitor-ai-keys', () => {
-  it('キーを発行し、平文は返さず連携トークンだけ返す', async () => {
+  it('キーを発行し、連携トークンと平文キー（発行直後の1回だけ）を返す', async () => {
     const res = await POST(
       new Request('http://localhost/api/events/event-1/exhibitor-ai-keys', {
         method: 'POST',
@@ -97,7 +97,7 @@ describe('POST /api/events/[eventId]/exhibitor-ai-keys', () => {
     );
     expect(res.status).toBe(201);
     const body = await res.json();
-    expect(body).not.toHaveProperty('key');
+    expect(body.key).toBe('pte_event-1.key12345.secret-secret-secret');
     expect(body.connectToken).toBe('ptl_e.event-1.key12345.token12345.secret-secret-secret-secret');
     expect(body.connectTokenExpiresAt).toBe('2027-01-01T00:00:00.000Z');
     expect(mocks.issueExhibitorAiKey).toHaveBeenCalledWith(

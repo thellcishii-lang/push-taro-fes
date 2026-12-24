@@ -31,13 +31,23 @@ describe('buildExhibitorAiConnectionMessage', () => {
   it('ガイドURLとキーを差し込む', () => {
     const message = buildExhibitorAiConnectionMessage({
       origin: 'https://example.com/',
+      eventId: 'event-1',
       key: 'pte_event-1.key12345.secret-secret-secret',
     });
-    expect(message).toContain('https://example.com/api/ai/guide');
-    expect(message).toContain('https://example.com/api/ai/v1/me');
+    expect(message).toContain(
+      '- 接続ガイドのURL: https://example.com/api/ai/guide',
+    );
+    expect(message).toContain('- イベントID: event-1');
+    expect(message).toContain(
+      '- APIのベースURL（最初のアクセス先）: https://example.com/api/ai/v1/me',
+    );
+    expect(message).toContain(
+      '- 自分専用キー: pte_event-1.key12345.secret-secret-secret',
+    );
     expect(message).toContain(
       'X-AI-Key: pte_event-1.key12345.secret-secret-secret',
     );
+    expect(message).toContain('編集の進め方（基本形）');
   });
 
   it('キー無しではプレースホルダになる', () => {

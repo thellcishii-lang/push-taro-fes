@@ -121,9 +121,10 @@ export function exhibitorAiSecretMatches(
 
 /**
  * 自分専用キーを発行する。あわせて1回限り・24時間期限の連携用
- * トークン（lib/ai-connect-token.ts）を同一バッチで作り、画面へは
- * その連携URLだけを出す。平文キーはこの戻り値で1回だけ返るが、
- * 発行APIはブラウザへ返さない（連携URLの中に暗号化して入る）。
+ * トークン（lib/ai-connect-token.ts）を同一バッチで作る。画面へは
+ * 連携URLと接続メッセージ（実キー入り）を発行直後だけ出す。
+ * 平文キーはこの戻り値で1回だけ返り、発行APIもその1回だけ
+ * ブラウザへ返す（保存はハッシュのみ）。
  */
 export async function issueExhibitorAiKey(
   eventId: string,

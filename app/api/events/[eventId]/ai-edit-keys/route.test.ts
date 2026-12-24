@@ -76,12 +76,12 @@ describe('POST ai-edit-keys', () => {
     expect(mocks.issueAiEditKey).not.toHaveBeenCalled();
   });
 
-  it('ラベルを整えて発行し、平文キーは返さず連携トークンを201で返す', async () => {
+  it('ラベルを整えて発行し、連携トークンと平文キー（発行直後の1回だけ）を201で返す', async () => {
     const res = await POST(postRequest({ label: '  自分のAI  ' }), params);
     expect(res.status).toBe(201);
     const body = await res.json();
     expect(body.ok).toBe(true);
-    expect(body).not.toHaveProperty('key');
+    expect(body.key).toBe('pta_key12345.secret-secret-secret');
     expect(body.connectToken).toBe('ptl_a.event-1.key12345.token12345.secret-secret-secret-secret');
     expect(body.connectTokenExpiresAt).toBe('2027-01-01T00:00:00.000Z');
     expect(body.summary).toEqual(summary());

@@ -4281,6 +4281,30 @@ export const ADMIN_TEXT = {
     zh: '复制连接URL',
     ko: '연결 URL 복사',
   },
+  aiEditConnectMessageLabel: {
+    ja: '接続メッセージ（URLを開けないAI向け）',
+    en: 'Connection message (for AIs that cannot open the URL)',
+    zh: '连接消息（供无法打开URL的AI使用）',
+    ko: '연결 메시지(URL을 열 수 없는 AI용)',
+  },
+  aiEditConnectMessageNote: {
+    ja: '連携URLを開けない・読み取れないAIには、こちらをコピーしてそのまま貼って渡して下さい。ガイドのURL・接続先・キーが入っています。コピーしたら表示されなくなります。くれぐれも、他の人には渡さないで下さい。',
+    en: 'If your AI cannot open or read the connection URL, copy this message and paste it to your AI instead. It contains the guide URL, the API base URL, and your key. Once you copy it, it will no longer be shown. Please do not give it to anyone else.',
+    zh: '如果您的AI无法打开或读取连接URL，请复制这条消息并直接粘贴给AI。里面包含指南URL、连接地址和密钥。复制后将不再显示。请切勿交给其他人。',
+    ko: '연동 URL을 열 수 없거나 읽을 수 없는 AI에게는 이쪽을 복사해 그대로 붙여넣어 전달해 주세요. 가이드 URL·연결 주소·키가 들어 있습니다. 복사하면 더 이상 표시되지 않습니다. 다른 사람에게는 절대 전달하지 마세요.',
+  },
+  aiEditCopyConnectMessageButton: {
+    ja: '接続メッセージをコピー',
+    en: 'Copy the connection message',
+    zh: '复制连接消息',
+    ko: '연결 메시지 복사',
+  },
+  aiEditConnectMessageCopiedNote: {
+    ja: '接続メッセージをコピーしました。連携するAIに貼って渡して下さい。',
+    en: 'Connection message copied. Paste it to the AI you want to connect.',
+    zh: '已复制连接消息。请粘贴给要连接的AI。',
+    ko: '연결 메시지를 복사했습니다. 연동할 AI에게 붙여넣어 전달해 주세요.',
+  },
   aiEditCopied: {
     ja: 'コピーしました',
     en: 'Copied',

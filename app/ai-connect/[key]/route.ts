@@ -2,7 +2,11 @@
 // AI連携URL（/ai-connect/{token}）。キー発行時に画面へ出る1つのURLで、
 // 主催者・出店者はこれをコピーして自分の AI に渡すだけ。
 // AI が開くと、説明（ガイド全文）・実イベントID入りのベースURL・
-// キー・最初の一手が入った text/plain の Markdown が返る。
+// キー・最初の一手が入った Markdown が返る。既定は text/plain。
+// Accept に text/html だけを指定する取得者（ブラウザや一部の
+// AI のページ取得）には、同じ本文を最小限の HTML（<pre>）で返す
+// （text/plain を読めない取得者でも本文を取り出せるように。
+// 消費・404・ヘッダの扱いは形式によらず同じ）。
 //
 // 1回限り・24時間期限（2026-12-24 石井さん決定）:
 // - URL 内はキーそのものではなく、キーに紐付く別トークン
@@ -54,6 +58,46 @@ const ONE_TIME_NOTICE = [
 
 function plain(body: string, status: number): Response {
   return new Response(body, { status, headers: HEADERS });
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+/**
+ * Accept が text/html を求め、text/plain を求めていない取得者か。
+ * ブラウザや、HTML 前提でページを読む AI の取得がこれにあたる。
+ */
+function wantsHtml(request: Request): boolean {
+  const accept = (request.headers.get('accept') ?? '').toLowerCase();
+  return accept.includes('text/html') && !accept.includes('text/plain');
+}
+
+/** 同じ本文を最小限の HTML で返す（本文は <pre> にそのまま入る）。 */
+function htmlDocument(body: string): Response {
+  const html = [
+    '<!doctype html>',
+    '<html lang="ja">',
+    '<head>',
+    '<meta charset="utf-8">',
+    '<meta name="robots" content="noindex, nofollow">',
+    '<title>AI連携 接続情報</title>',
+    '</head>',
+    '<body>',
+    '<main>',
+    `<pre>${escapeHtml(body)}</pre>`,
+    '</main>',
+    '</body>',
+    '</html>',
+    '',
+  ].join('\n');
+  return new Response(html, {
+    status: 200,
+    headers: { ...HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
+  });
 }
 
 /** プリフェッチ取得か（消費してはいけない取得）。 */
@@ -124,7 +168,8 @@ export async function GET(
             key: consumed.key,
           })
         : buildExhibitorAiConnectDocument({ origin, key: consumed.key });
-    return plain(ONE_TIME_NOTICE + document, 200);
+    const body = ONE_TIME_NOTICE + document;
+    return wantsHtml(request) ? htmlDocument(body) : plain(body, 200);
   } catch (error) {
     // トークンはログに残さない。詳細も本文に出さない。
     console.error(
