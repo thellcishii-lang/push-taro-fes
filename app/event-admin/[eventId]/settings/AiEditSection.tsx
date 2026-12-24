@@ -5,8 +5,9 @@
 // 以前は⑤設定の中の1セクションだったが、初詣と同形に専用画面へ移した。
 // 主催者が AI編集キーを発行・失効し、接続ガイドの URL を確認し、
 // AI が行った編集の履歴を見るための画面部品。
-// キーの平文は発行直後だけ、接続メッセージとして表示する
-// （再表示はできない）。
+// キーの平文は発行直後だけ、接続URL（主）と接続メッセージ（予備）
+// として表示する（再表示はできない）。接続URLはコピーして自分の AI
+// に渡すだけで、説明・ベースURL・キーが URL の中に入っている。
 import { useCallback, useEffect, useState } from 'react';
 import type { Locale } from '@/lib/i18n';
 import { adminText } from '@/lib/ui-text';
@@ -18,6 +19,7 @@ import {
   adminErrorTextStyle,
 } from '@/components/AdminBrand';
 import { buildAiEditConnectionMessage } from '@/lib/event-ai-edit-guide';
+import { buildAiConnectUrl } from '@/lib/ai-connect-url';
 
 const VIOLET = '#6D28D9';
 
@@ -129,6 +131,7 @@ export function AiEditSection({
   const [label, setLabel] = useState('');
   const [issuedKey, setIssuedKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [urlCopied, setUrlCopied] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -166,6 +169,8 @@ export function AiEditSection({
         body: JSON.stringify({ label }),
       });
       setIssuedKey(typeof data.key === 'string' ? data.key : null);
+      setCopied(false);
+      setUrlCopied(false);
       setLabel('');
       void loadAll();
     } catch {
@@ -196,6 +201,25 @@ export function AiEditSection({
     eventId,
     key: issuedKey,
   });
+
+  // 「一つのURL」接続形（2026-12-24）: 発行直後に接続URLを1つ出し、
+  // 主催者はこれをコピーして自分の AI に渡すだけ。説明・ベースURL・
+  // キーはURLの中に入っている。URL自体がキーそのもの。
+  const connectUrl =
+    issuedKey && origin
+      ? buildAiConnectUrl({ origin, key: issuedKey })
+      : null;
+
+  const handleCopyConnectUrl = async () => {
+    if (!connectUrl) return;
+    try {
+      await navigator.clipboard.writeText(connectUrl);
+      setUrlCopied(true);
+      window.setTimeout(() => setUrlCopied(false), 2000);
+    } catch {
+      // コピーできない環境では表示から手動でコピーしてもらう
+    }
+  };
 
   const handleCopyMessage = async () => {
     try {
@@ -266,6 +290,62 @@ export function AiEditSection({
           <p style={{ fontSize: 12.5, color: '#92400e', marginTop: 0 }}>
             {adminText(locale, 'aiEditIssuedNote')}
           </p>
+          {connectUrl && (
+            <div style={{ marginBottom: 18 }}>
+              <span style={{ display: 'block', fontSize: 14, fontWeight: 700 }}>
+                {adminText(locale, 'aiEditConnectUrlLabel')}
+              </span>
+              <p
+                style={{
+                  fontSize: 12.5,
+                  color: '#92400e',
+                  lineHeight: 1.7,
+                  margin: '6px 0 0',
+                }}
+              >
+                {adminText(locale, 'aiEditConnectUrlNote')}
+              </p>
+              <code
+                style={{
+                  display: 'block',
+                  fontSize: 13,
+                  wordBreak: 'break-all',
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: 8,
+                  padding: '10px 12px',
+                  marginTop: 8,
+                }}
+              >
+                {connectUrl}
+              </code>
+              <button
+                onClick={() => void handleCopyConnectUrl()}
+                style={{
+                  ...primaryButtonStyle,
+                  display: 'block',
+                  width: '100%',
+                  marginTop: 10,
+                  padding: '14px 22px',
+                  fontSize: 16,
+                }}
+              >
+                {urlCopied
+                  ? adminText(locale, 'aiEditCopied')
+                  : adminText(locale, 'aiEditCopyConnectUrlButton')}
+              </button>
+            </div>
+          )}
+          <span
+            style={{
+              display: 'block',
+              fontSize: 13,
+              fontWeight: 700,
+              marginBottom: 8,
+            }}
+          >
+            {adminText(locale, 'aiEditConnectionMessageLabel')}
+          </span>
           <pre
             style={{
               display: 'block',
