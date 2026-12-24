@@ -111,6 +111,9 @@ describe('buildAiEditConnectionMessage', () => {
       'https://example.com/api/ai/v1/events/event-1',
     );
     expect(message).toContain('X-AI-Key: pta_key12345.secret-secret-secret');
+    expect(message).toContain(
+      '最初のアクセス先（ベースURL）には私のイベントIDが入っています。ガイド中の {eventId} はこのベースURLのイベントID部分です。イベントIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。',
+    );
     expect(message).toContain('/setup-status');
     expect(message).toContain('はじめの進め方（ガイド付きセットアップ）');
   });

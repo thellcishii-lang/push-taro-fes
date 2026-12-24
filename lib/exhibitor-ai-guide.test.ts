@@ -37,6 +37,9 @@ describe('buildExhibitorAiConnectionMessage', () => {
     expect(message).toContain(
       'X-AI-Key: pte_event-1.key12345.secret-secret-secret',
     );
+    expect(message).toContain(
+      '最初のアクセス先（ベースURL）にイベントIDは入っていません。イベントIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。ガイド中の {couponId} は、クーポン一覧を取得して得たIDに置き換えてください。',
+    );
   });
 
   it('キー無しではプレースホルダになる', () => {
