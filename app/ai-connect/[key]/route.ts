@@ -1,11 +1,16 @@
 // app/ai-connect/[key]/route.ts
 // AI連携URL（/ai-connect/{token}）。キー発行時に画面へ出る1つのURLで、
 // 主催者・出店者はこれをコピーして自分の AI に渡すだけ。
-// AI が開くと、説明（ガイド全文）・実イベントID入りのベースURL・
-// キー・最初の一手が入った Markdown が返る。既定は text/plain。
-// Accept に text/html だけを指定する取得者（ブラウザや一部の
-// AI のページ取得）には、同じ本文を最小限の HTML（<pre>）で返す
-// （text/plain を読めない取得者でも本文を取り出せるように。
+// AI が開くと、元の「接続メッセージ」そのものだけが返る
+// （buildAiEditConnectionMessage /
+// buildExhibitorAiConnectionMessage。ガイドURL・実イベントID入りの
+// ベースURL・実キーと X-AI-Key 行・最初の一手）。ガイド全文は
+// 載せない（メッセージ中のガイドURL先で読む）。冒頭の注意書き等の
+// 追加文も付けない（2026-12-24 石井さん: 連携URLのページの書き方で
+// 伝わり方が壊れた。DX-taro と同じく URL だけ渡せば伝わる形にする）。
+// 既定は text/plain。Accept に text/html だけを指定する取得者
+// （ブラウザや一部の AI のページ取得）には、同じ本文を最小限の
+// HTML（<pre>）で返す（見える本文は接続メッセージそのものだけ。
 // 消費・404・ヘッダの扱いは形式によらず同じ）。
 //
 // 1回限り・24時間期限（2026-12-24 石井さん決定）:
@@ -27,8 +32,8 @@
 // - レート制限は消費せず、最終利用時刻も更新しない
 //   （説明を読む行為はAPI利用ではない）。
 import { consumeAiConnectToken } from '@/lib/ai-connect-token';
-import { buildAiConnectDocument } from '@/lib/event-ai-edit-guide';
-import { buildExhibitorAiConnectDocument } from '@/lib/exhibitor-ai-guide';
+import { buildAiEditConnectionMessage } from '@/lib/event-ai-edit-guide';
+import { buildExhibitorAiConnectionMessage } from '@/lib/exhibitor-ai-guide';
 import { resolveAppOrigin } from '@/lib/app-origin';
 
 export const dynamic = 'force-dynamic';
@@ -45,14 +50,6 @@ const NOT_FOUND_BODY = [
   'この連携URLは使えません。',
   '連携用URLは1度だけ開けるリンクで、発行から24時間で期限切れになります。',
   '発行した人に、管理画面（AI連携）で新しい連携URLを発行して、渡し直してもらってください。',
-  '',
-].join('\n');
-
-// 最初の1回で全て読み取ってもらうための冒頭の注意（ガイド本文は不変）。
-const ONE_TIME_NOTICE = [
-  '※この連携URLは1度だけ開けるリンクです。このページはもう再度開けません。',
-  '以下の内容（ガイド全文・ベースURL・キー）を今この取得で全て読み取り、保存してください。',
-  '',
   '',
 ].join('\n');
 
@@ -84,12 +81,9 @@ function htmlDocument(body: string): Response {
     '<head>',
     '<meta charset="utf-8">',
     '<meta name="robots" content="noindex, nofollow">',
-    '<title>AI連携 接続情報</title>',
     '</head>',
     '<body>',
-    '<main>',
     `<pre>${escapeHtml(body)}</pre>`,
-    '</main>',
     '</body>',
     '</html>',
     '',
@@ -160,15 +154,19 @@ export async function GET(
     if (!consumed) {
       return plain(NOT_FOUND_BODY, 404);
     }
-    const document =
+    // 本文は接続メッセージそのものだけ（追加文・ガイド全文なし）。
+    const body =
       consumed.kind === 'organizer'
-        ? buildAiConnectDocument({
+        ? buildAiEditConnectionMessage({
             origin,
             eventId: consumed.eventId,
             key: consumed.key,
           })
-        : buildExhibitorAiConnectDocument({ origin, key: consumed.key });
-    const body = ONE_TIME_NOTICE + document;
+        : buildExhibitorAiConnectionMessage({
+            origin,
+            eventId: consumed.eventId,
+            key: consumed.key,
+          });
     return wantsHtml(request) ? htmlDocument(body) : plain(body, 200);
   } catch (error) {
     // トークンはログに残さない。詳細も本文に出さない。

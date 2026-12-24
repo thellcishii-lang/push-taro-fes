@@ -3,7 +3,7 @@
 // キー発行時に {origin}/ai-connect/{token} を1つ出し、主催者・出店者は
 // これをコピーして自分の AI に渡すだけ。URL 内はキーそのものではなく
 // 1回限り・24時間期限の連携用トークン（lib/ai-connect-token.ts）。
-// AI が開くと説明・ベースURL・キーが1つのテキストで返る
+// AI が開くと接続メッセージそのものだけが返る
 // （app/ai-connect/[key]/route.ts）。他人には渡さない。
 //
 // 主催者ガイド（lib/event-ai-edit-guide.ts）と出店者ガイド

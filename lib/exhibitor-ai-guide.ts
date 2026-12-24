@@ -13,12 +13,11 @@
 //
 // 出店者は、キー発行時に出る連携URL（{origin}/ai-connect/{token}、
 // 1回限り・24時間期限。lib/ai-connect-url.ts）をコピーして自分の AI に
-// 渡す。AI が開くと、説明・最初のアクセス先・キー・ガイド全文が
-// 返る（buildExhibitorAiConnectDocument）。
-// あわせて発行直後だけ「接続メッセージ」
-// （buildExhibitorAiConnectionMessage、実キー入り）も画面に出す。
-// 連携URLを開けない／読み取れない AI には、そちらを貼って渡す
-// （2026-12-24: URLだけの形で繋がらない AI があったため復活）。
+// 渡すだけ。AI が開くと、「接続メッセージ」
+// （buildExhibitorAiConnectionMessage、実キー入り）そのものだけが
+// 返る。ガイド全文や追加の説明は載せない（ガイドはメッセージ中の
+// ガイドURL先で読む。2026-12-24 石井さん）。画面には連携URLだけを
+// 出し、接続メッセージは画面に出さない。
 
 /** 自分専用キーで接続した AI 向けガイド本文を組み立てる（純粋関数）。 */
 export function buildExhibitorAiGuide(origin: string): string {
@@ -95,9 +94,10 @@ export function buildExhibitorAiGuide(origin: string): string {
 }
 
 /**
- * 出店者が自分の AI に一度だけ渡す「接続メッセージ」を組み立てる
- * （純粋関数）。発見入口（/api/ai/v1/me）とガイドURLとキーを
- * 1つの文にまとめる。キーは発行直後だけ差し込める。
+ * 「接続メッセージ」を組み立てる（純粋関数）。連携URL
+ * （/ai-connect/{token}）を開いた AI に返す本文は、このメッセージ
+ * そのものだけ。発見入口（/api/ai/v1/me）とガイドURLとキーを
+ * 1つの文にまとめる。
  */
 export function buildExhibitorAiConnectionMessage(input: {
   origin: string;
@@ -127,47 +127,4 @@ export function buildExhibitorAiConnectionMessage(input: {
     'このキーでできるのは、私の会社の情報の編集だけです。進め方や内容でわからないことがあれば、私に聞いてください。',
     'このキーとこのメッセージは他人に教えないでください。',
   ].join('\n');
-}
-
-/**
- * 接続URL（/ai-connect/{key}）を開いた AI に返す、出店者の
- * 自分専用キー向けの接続ドキュメント全文（純粋関数）。主催者向けの
- * 内容は混ぜず、自分専用キーのガイド全文だけを載せる。
- */
-export function buildExhibitorAiConnectDocument(input: {
-  origin: string;
-  key: string;
-}): string {
-  const root = input.origin.replace(/\/+$/, '');
-  const meUrl = `${root}/api/ai/v1/me`;
-  const header = [
-    '# Push-taro FES「AI編集」接続情報（出店者の自分専用キー）',
-    '',
-    'このページは、出店者から渡された接続URLを開いた AI のためのものです。',
-    '接続に必要な情報は、すべてこのページに入っています。',
-    '',
-    '## 接続に使う情報（このまま使ってください）',
-    '',
-    `- 最初のアクセス先（APIのベースURL）: ${meUrl}`,
-    `- 自分専用キー: ${input.key}`,
-    `- 認証ヘッダ: X-AI-Key: ${input.key}`,
-    `- 接続ガイドのURL（下に全文も載せています）: ${root}/api/ai/guide`,
-    '',
-    'ベースURLにはIDが入っていません。キー自体があなた（出店者本人）を指しています。イベントIDや出店者IDを推測したり、URLを組み立て直したりせず、このベースURLをそのまま使ってください。ガイド中の {couponId} は、クーポン一覧を取得して得たIDに置き換えてください。',
-    '',
-    '## はじめにすること',
-    '',
-    `1. まず最初のアクセス先（GET ${meUrl}）を、ヘッダ「X-AI-Key: ${input.key}」を付けて取得し、所属（イベント名と、自分の会社の名前）を確認してください。`,
-    '2. そのうえで、下のガイドの「編集の進め方（基本形）」のとおり、まず下書きを作ってプレビューで見せ、本人の言葉で直していってください。',
-    '3. 進め方や内容でわからないことがあれば、出店者に聞いてください。',
-    '',
-    '## セキュリティ',
-    '',
-    '- この接続URLとキーは他人に教えないでください。漏れた可能性がある場合は、出店者が自分の画面からキーを失効して新しいキーを発行します（失効するとこのURLも開けなくなります）。',
-    '- このキーでできるのは、出店者本人の会社の情報の編集だけです。',
-    '',
-    '---',
-    '',
-  ].join('\n');
-  return header + buildExhibitorAiGuide(root);
 }

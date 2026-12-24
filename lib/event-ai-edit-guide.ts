@@ -5,12 +5,11 @@
 //
 // 主催者は、キー発行時に出る連携URL（{origin}/ai-connect/{token}、
 // 1回限り・24時間期限。lib/ai-connect-url.ts）をコピーして自分の AI に
-// 渡す。AI が開くと、説明・実イベントID入りのベースURL・キー・
-// ガイド全文が返る（buildAiConnectDocument）。
-// あわせて発行直後だけ「接続メッセージ」
-// （buildAiEditConnectionMessage、実キー入り）も画面に出す。
-// 連携URLを開けない／読み取れない AI には、そちらを貼って渡す
-// （2026-12-24: URLだけの形で繋がらない AI があったため復活）。
+// 渡すだけ。AI が開くと、「接続メッセージ」
+// （buildAiEditConnectionMessage、実キー入り）そのものだけが返る。
+// ガイド全文や追加の説明は載せない（ガイドはメッセージ中の
+// ガイドURL先で読む。2026-12-24 石井さん）。画面には連携URLだけを
+// 出し、接続メッセージは画面に出さない。
 // ガイド単体は公開ページ（/ai-edit-guide）でも text/plain の
 // Markdown として配る。そちらにキー自体は載せない。
 // 出店者の自分専用キー向けの章は E3 の独立ガイド
@@ -69,7 +68,7 @@ export function buildAiEditGuide(origin: string): string {
 ## 接続方法
 
 - すべてのリクエストに、ヘッダ \`X-AI-Key: ＜主催者から受け取ったAI編集キー＞\` を付けてください。AI編集キーは \`pta_\` で始まります（チャット用キー \`ptc_\` や出店者の自分専用キー \`pte_\` では接続できません）。
-- 接続先は、主催者から受け取った接続URLのページ（または「接続メッセージ」）に書かれた API のベースURLをそのまま使ってください。ベースURLには実イベントIDが入っています。このガイド中の URL の \`{eventId}\` は、そのベースURLのイベントID部分にあたります（接続URLのページでは既に実IDに置き換え済みです）。イベントIDやベースURLを推測・組み立て直さないでください。IDが違うと 404 になります。接続URL・接続メッセージが手元に無い、またはベースURLが分からない場合は、主催者に管理画面（AI連携）でキーを発行して、出てきた接続URLをコピーして渡してもらってください。
+- 接続先は、主催者から受け取った接続メッセージに書かれた API のベースURLをそのまま使ってください。ベースURLには実イベントIDが入っています。このガイド中の URL の \`{eventId}\` は、そのベースURLのイベントID部分にあたります。イベントIDやベースURLを推測・組み立て直さないでください。IDが違うと 404 になります。接続メッセージが手元に無い、またはベースURLが分からない場合は、主催者に管理画面（AI連携）で連携URLを発行して、コピーして渡してもらってください。
 - リクエスト・レスポンスは JSON です（このガイドだけはテキストです）。
 - まずは現状まとめ（GET ${ep.summary}）を取得して、イベントの状態と各コンテンツの件数、出店者の一覧を把握してから編集してください。
 
@@ -156,9 +155,9 @@ export function buildAiEditGuide(origin: string): string {
 }
 
 /**
- * 主催者が自分の AI に一度だけ渡す「接続メッセージ」を組み立てる
- * （純粋関数）。ガイドURLとイベントIDとキーを1つの文にまとめる。
- * キーは発行直後だけ差し込める。
+ * 「接続メッセージ」を組み立てる（純粋関数）。連携URL
+ * （/ai-connect/{token}）を開いた AI に返す本文は、このメッセージ
+ * そのものだけ。ガイドURLとイベントIDとキーを1つの文にまとめる。
  */
 export function buildAiEditConnectionMessage(input: {
   origin: string;
@@ -189,54 +188,4 @@ export function buildAiEditConnectionMessage(input: {
     '進め方や内容でわからないことがあれば、私に聞いてください。',
     'このキーとこのメッセージは他人に教えないでください。',
   ].join('\n');
-}
-
-/**
- * 接続URL（/ai-connect/{key}）を開いた AI に返す、主催者キー向けの
- * 接続ドキュメント全文（純粋関数）。冒頭に実イベントID入りの
- * ベースURLとキーを明示し、その後にガイド全文を続ける。ガイド中の
- * {eventId} は実IDに置き換え済みで返す（URLを組み立て直させない）。
- */
-export function buildAiConnectDocument(input: {
-  origin: string;
-  eventId: string;
-  key: string;
-}): string {
-  const root = input.origin.replace(/\/+$/, '');
-  const ep = aiEditEndpoints(root, input.eventId);
-  const guide = buildAiEditGuide(root).replaceAll(
-    '{eventId}',
-    encodeURIComponent(input.eventId),
-  );
-  const header = [
-    '# Push-taro FES「AI編集」接続情報（主催者キー）',
-    '',
-    'このページは、主催者から渡された接続URLを開いた AI のためのものです。',
-    '接続に必要な情報は、すべてこのページに入っています。',
-    '',
-    '## 接続に使う情報（このまま使ってください）',
-    '',
-    `- APIのベースURL: ${ep.summary}`,
-    `- セットアップ状況（最初に取得するURL）: ${ep.setupStatus}`,
-    `- AI編集キー: ${input.key}`,
-    `- 認証ヘッダ: X-AI-Key: ${input.key}`,
-    `- 接続ガイドのURL（下に全文も載せています）: ${root}/ai-edit-guide`,
-    '',
-    'ベースURLには私のイベントIDが入っています。ガイド中の {eventId} はこのベースURLのイベントID部分です（下のガイドでは既に実IDに置き換え済みです）。イベントIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。',
-    '',
-    '## はじめにすること',
-    '',
-    `1. まずセットアップ状況（GET ${ep.setupStatus}）を、ヘッダ「X-AI-Key: ${input.key}」を付けて取得してください。`,
-    '2. そのうえで、下のガイドの「はじめの進め方（ガイド付きセットアップ）」のとおり、主催者に1つずつ質問して進めてください。主催者の仕事は質問に答えることと画像を渡すことだけにしてください。',
-    '3. 進め方や内容でわからないことがあれば、主催者に聞いてください。',
-    '',
-    '## セキュリティ',
-    '',
-    '- この接続URLとキーは他人に教えないでください。漏れた可能性がある場合は、主催者が管理画面（AI連携）からキーを失効して新しいキーを発行します（失効するとこのURLも開けなくなります）。',
-    '- キーはこのイベントにだけ効きます。',
-    '',
-    '---',
-    '',
-  ].join('\n');
-  return header + guide;
 }
