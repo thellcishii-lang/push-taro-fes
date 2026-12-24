@@ -1,7 +1,7 @@
 // app/api/events/[eventId]/exhibitor-ai-keys/route.test.ts
 // 自分専用AIキーの発行・一覧・失効（出店者セッション用）:
 // - 出店者本人だけが自分のキーを扱える（ガードの結果をそのまま返す）
-// - 発行時は平文キーは返さず、1回限り連携トークンだけ返す
+// - 発行時は平文キーは返さず、連携トークンだけ返す
 // - 他社のキーの失効は lib が false を返し 404 になる
 import { NextResponse } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // app/event-admin/[eventId]/settings/AiEditSection.test.tsx
-// 主催者のAI連携エリア: 発行すると1回限り連携URLだけがその場で
+// 主催者のAI連携エリア: 発行すると連携URLだけがその場で
 // 出て、コピーしたら表示が消えることを守る
 // （2026-12-24: 接続メッセージの予備表示は廃止）。
 import { describe, it, vi, beforeEach, expect } from 'vitest';
@@ -63,7 +63,7 @@ describe('AiEditSection', () => {
     expect(container.textContent).toContain(
       'AI連携URL（このURLをAIに渡すだけ）',
     );
-    expect(container.textContent).toContain('連携するAIにこのURLをコピーして渡して下さい。連携用URLは1度だけ開けるリンクで、発行から24時間で期限切れになります。コピーしたら表示されなくなります。くれぐれも、他の人には渡さないで下さい。');
+    expect(container.textContent).toContain('連携するAIにこのURLをコピーして渡して下さい。連携用URLは、最初に開いてから30分以内なら何度でも開けます。発行から24時間以内に開いて下さい。コピーしたら表示されなくなります。くれぐれも、他の人には渡さないで下さい。');
     expect(container.textContent).toContain(
       '/ai-connect/ptl_a.event-1.key12345.token12345.secret-secret-secret-secret',
     );

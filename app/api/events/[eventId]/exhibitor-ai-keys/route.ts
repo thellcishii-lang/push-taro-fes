@@ -1,8 +1,8 @@
 // app/api/events/[eventId]/exhibitor-ai-keys/route.ts
 // 出店者の自分専用AIキー: 自分の画面（消込画面）からの発行・一覧。
 // 実行できるのは出店者セッションだけ（自分の分のみ）。
-// 発行直後のレスポンスでは平文キーは返さず、1回限り・24時間期限の
-// 連携用トークンだけを返す（画面は連携URLだけを表示する）。
+// 発行直後のレスポンスでは平文キーは返さず、連携用トークン
+// だけを返す（画面は連携URLだけを表示する）。
 // 権限は自分のレコードだけに限定される（lib/exhibitor-ai-key.ts）。
 import { NextResponse } from 'next/server';
 import { requireEventExhibitor } from '@/lib/event-auth';

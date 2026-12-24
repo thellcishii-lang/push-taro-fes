@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // components/ExhibitorAiKeySection.test.tsx
-// 自分専用AIキーの発行エリア: 発行すると1回限り連携URLだけが
+// 自分専用AIキーの発行エリア: 発行すると連携URLだけが
 // その場で出てコピーしたら消えること（接続メッセージの予備表示は廃止）、
 // キー一覧に反映されること、
 // 失効ボタンで失効APIが呼ばれることを守る。
@@ -97,7 +97,7 @@ describe('ExhibitorAiKeySection', () => {
     });
     // 連携URLだけが出て、大きなコピーボタンが付く
     expect(container.textContent).toContain('AI連携URL（このURLをAIに渡すだけ）');
-    expect(container.textContent).toContain('連携するAIにこのURLをコピーして渡して下さい。連携用URLは1度だけ開けるリンクで、発行から24時間で期限切れになります。コピーしたら表示されなくなります。くれぐれも、他の人には渡さないで下さい。');
+    expect(container.textContent).toContain('連携するAIにこのURLをコピーして渡して下さい。連携用URLは、最初に開いてから30分以内なら何度でも開けます。発行から24時間以内に開いて下さい。コピーしたら表示されなくなります。くれぐれも、他の人には渡さないで下さい。');
     expect(container.textContent).toContain(
       '/ai-connect/ptl_e.event-1.key12345.token12345.secret-secret-secret-secret',
     );

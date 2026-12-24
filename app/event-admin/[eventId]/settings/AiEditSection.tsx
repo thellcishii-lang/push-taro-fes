@@ -5,11 +5,12 @@
 // 以前は⑤設定の中の1セクションだったが、初詣と同形に専用画面へ移した。
 // 主催者が AI編集キーを発行・失効し、接続ガイドの URL を確認し、
 // AI が行った編集の履歴を見るための画面部品。
-// 発行直後だけ、1回限り・24時間期限の連携URLを表示する
-// （キー平文は画面に出さない。再表示はできない）。
-// 連携URLはコピーして自分の AI に渡すだけで、説明・ベースURL・キーが
-// URL の中に入っている。コピーしたら表示は消える
-// （2026-12-24: 接続メッセージの予備表示は廃止）。
+// 発行直後だけ連携URLを表示する（キー平文は画面に出さない。
+// 再表示はできない）。連携URLはコピーして自分の AI に渡すだけで、
+// そのURL自体が API ベースURLになる（DX-taro形。説明・現在の
+// 状態・キーは開いた先の本文に入っている。本文は最初に開いて
+// から30分以内なら何度でも開け、ベースURL接続は失効まで使える）。
+// コピーしたら表示は消える（接続メッセージの予備表示は出さない）。
 import { useCallback, useEffect, useState } from 'react';
 import type { Locale } from '@/lib/i18n';
 import { adminText } from '@/lib/ui-text';
@@ -21,6 +22,7 @@ import {
   adminErrorTextStyle,
 } from '@/components/AdminBrand';
 import { buildAiConnectUrl } from '@/lib/ai-connect-url';
+import { resolveAppOrigin } from '@/lib/app-origin';
 
 const VIOLET = '#6D28D9';
 
@@ -135,8 +137,9 @@ export function AiEditSection({
   const [errorMessage, setErrorMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const origin =
-    typeof window !== 'undefined' ? window.location.origin : '';
+  // 連携URL・ガイドURLは公開 origin で組み立てる（開いている
+  // ホストが内部ホストでも、AIが接続できるURLを出すため）。
+  const origin = resolveAppOrigin();
   const guideUrl = `${origin}/ai-edit-guide`;
 
   const loadAll = useCallback(async () => {
@@ -197,14 +200,13 @@ export function AiEditSection({
     }
   };
 
-  // 「一つのURL」接続形（2026-12-24）: 発行直後に連携URLを1つ出し、
-  // 主催者はこれをコピーして自分の AI に渡すだけ。URL 内はキーとは
-  // 別の1回限り・24時間期限のトークンで、説明・ベースURL・キーは
-  // URL の中に入っている。コピーしたら表示は消える。
-  const connectUrl =
-    issuedToken && origin
-      ? buildAiConnectUrl({ origin, token: issuedToken })
-      : null;
+  // 「一つのURL」接続形（DX-taro形）: 発行直後に連携URLを1つ出し、
+  // 主催者はこれをコピーして自分の AI に渡すだけ。そのURL自体が
+  // API ベースURLで、URL 内はキーとは別のトークン。コピーしたら
+  // 表示は消える。
+  const connectUrl = issuedToken
+    ? buildAiConnectUrl({ origin, token: issuedToken })
+    : null;
 
   const handleCopied = () => {
     setIssuedToken(null);

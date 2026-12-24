@@ -56,4 +56,31 @@ describe('buildExhibitorAiConnectionMessage', () => {
     });
     expect(message).toContain('＜自分の画面で発行したキー＞');
   });
+
+  it('連携URL形式では本文の頭に接続状態と現在の状態が入り、ベースURLは連携URL自体になる', () => {
+    const connectUrl = 'https://example.com/ai-connect/TOKEN';
+    const message = buildExhibitorAiConnectionMessage({
+      origin: 'https://example.com',
+      eventId: 'event-1',
+      key: 'pte_event-1.key12345.secret-secret-secret',
+      connectUrl,
+      currentState: ['出店者として接続しています（イベント「夏フェス」）'],
+    });
+    expect(message.startsWith('接続できています。')).toBe(true);
+    expect(message).toContain('現在の状態:');
+    expect(message).toContain(`- APIベースURL: ${connectUrl}`);
+    expect(message).toContain(`まず GET ${connectUrl}/me`);
+    expect(message).toContain('認証ヘッダーは不要です（URL自体が鍵です）');
+    expect(message).toContain(
+      'https://example.com/api/ai/v1/me に認証ヘッダー X-AI-Key: pte_event-1.key12345.secret-secret-secret',
+    );
+    expect(message).toContain('最初に開いてから30分以内なら何度でも開けます');
+  });
+
+  it('ガイドの接続方法は連携URL形式とヘッダー形式の2形式を説明する', () => {
+    const guide = buildExhibitorAiGuide('https://example.com');
+    expect(guide).toContain('連携URL形式（基本）');
+    expect(guide).toContain('ヘッダー形式');
+    expect(guide).toContain('認証ヘッダーは不要です（URL自体が鍵です）');
+  });
 });

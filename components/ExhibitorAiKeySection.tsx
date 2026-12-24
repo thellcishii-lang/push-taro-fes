@@ -2,16 +2,18 @@
 
 // components/ExhibitorAiKeySection.tsx
 // 出店者の「自分専用AIキー」の発行・失効エリア（初詣ベース移植 E3）。
-// 発行した時だけ、1回限り・24時間期限の連携URLを一度だけ表示する
-// （キー平文は画面に出さない）。連携URLはコピーして自分の AI に
-// 渡すだけで、説明・接続先・キーが URL の中に入っている。
-// コピーしたら表示は消える（2026-12-24: 接続メッセージの予備表示は廃止）。
+// 発行した時だけ連携URLを一度だけ表示する（キー平文は画面に
+// 出さない）。連携URLはコピーして自分の AI に渡すだけで、そのURL
+// 自体が API ベースURLになる（DX-taro形。本文は最初に開いてから
+// 30分以内なら何度でも開け、ベースURL接続は失効まで使える）。
+// コピーしたら表示は消える（接続メッセージの予備表示は出さない）。
 // キーの権限は自分のレコードだけ（lib/exhibitor-ai-key.ts）。
 // 固定文は lib/ui-text.ts の REDEEM_TEXT（本人の言語で出す）。
 import { useCallback, useEffect, useState } from 'react';
 import type { Locale } from '@/lib/i18n';
 import { redeemAiText } from '@/lib/redeem-ai-text';
 import { buildAiConnectUrl } from '@/lib/ai-connect-url';
+import { resolveAppOrigin } from '@/lib/app-origin';
 
 type CallApi = (path: string, init?: RequestInit) => Promise<unknown>;
 
@@ -66,12 +68,13 @@ export default function ExhibitorAiKeySection({
   const [urlCopied, setUrlCopied] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  // 「一つのURL」接続形（2026-12-24）: 発行直後に連携URLを1つ出し、
-  // 本人はこれをコピーして自分の AI に渡すだけ。URL 内はキーとは
-  // 別の1回限り・24時間期限のトークンで、説明・接続先・キーは
-  // URL の中に入っている。コピーしたら表示は消える。
+  // 「一つのURL」接続形（DX-taro形）: 発行直後に連携URLを1つ出し、
+  // 本人はこれをコピーして自分の AI に渡すだけ。そのURL自体が
+  // API ベースURLで、URL 内はキーとは別のトークン。公開 origin で
+  // 組み立てる（内部ホストで開いていても接続できるURLを出す）。
+  // コピーしたら表示は消える。
   const connectUrl = issuedToken
-    ? buildAiConnectUrl({ origin: window.location.origin, token: issuedToken })
+    ? buildAiConnectUrl({ origin: resolveAppOrigin(), token: issuedToken })
     : '';
 
   const handleCopied = () => {

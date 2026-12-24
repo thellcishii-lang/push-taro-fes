@@ -1,7 +1,7 @@
 // app/api/events/[eventId]/ai-edit-keys/route.test.ts
 // 主催者のAI編集キー発行・一覧 API
 // - 主催者本人ガードを通らない場合は発行・一覧とも止まる
-// - 発行レスポンスでは平文キーは返さず、1回限り連携トークンだけ返す
+// - 発行レスポンスでは平文キーは返さず、連携トークンだけ返す
 // - 一覧ではメタ情報だけ返す
 // - ラベル検証は lib/event-ai-edit.ts の規則を通す
 import { NextResponse } from 'next/server';

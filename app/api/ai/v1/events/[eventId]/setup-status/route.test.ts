@@ -31,6 +31,7 @@ vi.mock('@/lib/event-push', () => ({
 }));
 
 const { GET } = await import('./route');
+const { APP_ORIGIN } = await import('@/lib/app-origin');
 const { emptyEventChatSettings } = await import('@/lib/event-chat-settings');
 
 function request() {
@@ -90,7 +91,9 @@ describe('GET setup-status', () => {
     expect(body.next.key).toBe('timetable');
     expect(body.progress.requiredTotal).toBe(6);
     expect(body.summary).toContain('タイムテーブル');
-    expect(body.links.visitor).toBe('http://localhost/e/event-1');
-    expect(body.links.console).toBe('http://localhost/event-admin/event-1');
+    // 応答内のURLは公開 origin（localhost は内部ホスト扱いで
+    // 本番 origin に倒れる。内部ホスト漏れ修正 2026-12-24）
+    expect(body.links.visitor).toBe(`${APP_ORIGIN}/e/event-1`);
+    expect(body.links.console).toBe(`${APP_ORIGIN}/event-admin/event-1`);
   });
 });

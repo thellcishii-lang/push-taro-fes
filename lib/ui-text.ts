@@ -4270,10 +4270,10 @@ export const ADMIN_TEXT = {
     ko: 'AI 연결 URL(이 URL을 AI에게 건네기만 하면 됩니다)',
   },
   aiEditConnectUrlNote: {
-    ja: '連携するAIにこのURLをコピーして渡して下さい。連携用URLは1度だけ開けるリンクで、発行から24時間で期限切れになります。コピーしたら表示されなくなります。くれぐれも、他の人には渡さないで下さい。',
-    en: 'Copy this URL and give it to the AI you want to connect. The connection URL can be opened only once and expires 24 hours after it is issued. Once you copy it, it will no longer be shown. Please do not give it to anyone else.',
-    zh: '请复制此URL并交给要连接的AI。连接URL只能打开一次，发行后24小时过期。复制后将不再显示。请切勿交给其他人。',
-    ko: '연동할 AI에게 이 URL을 복사해 전달해 주세요. 연동용 URL은 한 번만 열 수 있는 링크이며, 발급 후 24시간이 지나면 만료됩니다. 복사하면 더 이상 표시되지 않습니다. 다른 사람에게는 절대 전달하지 마세요.',
+    ja: '連携するAIにこのURLをコピーして渡して下さい。連携用URLは、最初に開いてから30分以内なら何度でも開けます。発行から24時間以内に開いて下さい。コピーしたら表示されなくなります。くれぐれも、他の人には渡さないで下さい。',
+    en: 'Copy this URL and give it to the AI you want to connect. This link can be opened any number of times within 30 minutes after it is first opened. Please open it within 24 hours after it is issued. Once you copy it, it will no longer be shown. Please do not give it to anyone else.',
+    zh: '请复制此URL并交给要连接的AI。此链接在首次打开后30分钟内可多次打开。请在发行后24小时内打开。复制后将不再显示。请切勿交给其他人。',
+    ko: '연동할 AI에게 이 URL을 복사해 전달해 주세요. 이 링크는 처음 연 후 30분 이내에는 몇 번이든 열 수 있습니다. 발급 후 24시간 이내에 열어 주세요. 복사하면 더 이상 표시되지 않습니다. 다른 사람에게는 절대 전달하지 마세요.',
   },
   aiEditCopyConnectUrlButton: {
     ja: '連携URLをコピー',
