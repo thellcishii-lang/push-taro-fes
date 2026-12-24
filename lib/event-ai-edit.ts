@@ -3,8 +3,10 @@
 //
 // 仕様（初詣の AI編集 v1 / 町おこし lib/event-ai-edit.ts と同じ設計を、
 // EVENT の既存キー作法に適応したもの）:
-// - 主催者は管理画面（設定の AI設定）で「AI編集キー」を発行し、自分の
-//   AI にキーと接続ガイドの URL を渡す。AI は HTTPS API
+// - 主催者は管理画面（AI連携）で「AI編集キー」を発行し、出てきた
+//   接続URL（{origin}/ai-connect/{key}）を自分の AI に渡すだけ。
+//   AI が接続URLを開くと説明・ベースURL・キーが1ページで返る
+//   （app/ai-connect/[key]/route.ts）。AI は HTTPS API
 //   （/api/ai/v1/events/{eventId}/...）にヘッダ X-AI-Key で接続し、
 //   管理画面の代わりに運用（イベント設定・来場者画面設定・チャット
 //   設定・プッシュ・チャンネル・タイムテーブル・出店者・クーポン・
@@ -17,8 +19,13 @@
 //   自動返信だけは、既存のチャット用キーと AI編集キーの両方を受け
 //   付ける（lib/event-auth.ts の requireOrganizerAiKey）。
 // - キーの保存は SHA-256 ハッシュのみ（平文は発行時に1回だけ表示）。
-//   keyId でドキュメントを直接引くため、コレクショングループ検索や
-//   追加インデックスは不要（EVENT の既存キーと同じ作法）。
+//   API 照合は keyId でドキュメントを直接引く。接続URLではキー単体
+//   から所属イベントを引く必要があるため、発行時に検索用ハッシュ
+//   （keyLookupHash = キー全体の SHA-256）も保存し、コレクション
+//   グループ検索で候補を絞ってから secret を本照合する
+//   （findAiEditKey。初詣・町おこしと同じ形）。keyLookupHash を
+//   持たない既存キーは接続URLでは引けないため、再発行が必要
+//   （API 照合自体は従来どおり使える）。
 // - キー単位のレート制限（1分60回・1日2,000回。初詣 v1 の提案値）。
 //   カウンタは aiEditRateLimits に持つ。
 // - AI が行った変更はすべて aiEditLogs に記録し、管理画面で見られる。
@@ -136,6 +143,42 @@ export function aiEditSecretMatches(
   const expected = Buffer.from(storedHash, 'hex');
   if (presentedHash.length !== expected.length) return false;
   return timingSafeEqual(presentedHash, expected);
+}
+
+/**
+ * 接続URL用にキー単体から所属イベントを引くための検索用ハッシュ
+ * （純粋関数）。キー全体の SHA-256 で、findAiEditKey が
+ * コレクショングループ検索（where keyLookupHash == …）に使う。
+ * secret は24バイトの乱数なので SHA-256 からの逆算は現実的でなく、
+ * 検索用に使える。本照合は従来どおり secret のハッシュ
+ * （aiEditSecretMatches）が担い、これは候補を絞るための索引。
+ */
+export function aiEditKeyLookupHash(key: string): string {
+  return createHash('sha256').update(key, 'utf8').digest('hex');
+}
+
+/**
+ * キーが期限切れか（純粋関数）。現行の発行では expiresAt を保存
+ * しないため通常は false。将来 expiresAt（Timestamp / Date /
+ * ISO文字列）を持つキーが入っても、期限切れを有効として扱わない
+ * ための防御（町おこしと同じ形）。
+ */
+export function isAiEditKeyExpired(
+  data: FirebaseFirestore.DocumentData | undefined,
+  now: Date = new Date(),
+): boolean {
+  const raw = data?.expiresAt;
+  if (!raw) return false;
+  const date =
+    typeof raw?.toDate === 'function'
+      ? raw.toDate()
+      : raw instanceof Date
+        ? raw
+        : typeof raw === 'string'
+          ? new Date(raw)
+          : null;
+  if (!date || Number.isNaN(date.getTime())) return false;
+  return date.getTime() <= now.getTime();
 }
 
 export interface AiEditQuotaState {
@@ -382,16 +425,19 @@ export async function issueAiEditKey(
 ): Promise<{ key: string; summary: AiEditKeySummary }> {
   const ref = keysRef(eventId).doc();
   const secret = randomBytes(24).toString('base64url');
+  const key = `pta_${ref.id}.${secret}`;
   await ref.set({
     label,
     hash: hashSecret(secret),
+    // キー単体から所属イベントを引くための検索用ハッシュ（接続URL用）。
+    keyLookupHash: aiEditKeyLookupHash(key),
     createdAt: FieldValue.serverTimestamp(),
     lastUsedAt: null,
     revokedAt: null,
   });
   const snap = await ref.get();
   return {
-    key: `pta_${ref.id}.${secret}`,
+    key,
     summary: {
       id: ref.id,
       label,
@@ -466,6 +512,47 @@ export async function verifyAiEditKey(
     keyId: parsed.keyId,
     label: typeof data.label === 'string' ? data.label : '',
   };
+}
+
+export interface ResolvedAiEditKey {
+  eventId: string;
+  keyId: string;
+  label: string;
+}
+
+/**
+ * キー単体から所属イベントを特定する（接続URL /ai-connect/{key} 用）。
+ * 検索用ハッシュ（keyLookupHash）でコレクショングループ検索して
+ * 候補を絞り、本照合は従来どおり secret のハッシュで行う。
+ * 失効済み・期限切れは候補から外す。keyLookupHash を持たない
+ * 既存キー（この変更前に発行されたキー）は引けないため、
+ * 主催者に再発行してもらう前提（API 照合は従来どおり使える）。
+ * レート制限は消費せず、最終利用時刻も更新しない。
+ */
+export async function findAiEditKey(
+  presented: string | null | undefined,
+): Promise<ResolvedAiEditKey | null> {
+  const key = typeof presented === 'string' ? presented.trim() : '';
+  const parsed = parseAiEditKey(key);
+  if (!parsed) return null;
+  const snap = await db
+    .collectionGroup(AI_EDIT_KEYS_COLLECTION)
+    .where('keyLookupHash', '==', aiEditKeyLookupHash(key))
+    .get();
+  for (const doc of snap.docs) {
+    if (doc.id !== parsed.keyId) continue;
+    const data = doc.data() ?? {};
+    if (data.revokedAt || isAiEditKeyExpired(data)) continue;
+    if (!aiEditSecretMatches(parsed.secret, data.hash)) continue;
+    const eventRef = doc.ref.parent.parent;
+    if (!eventRef) continue;
+    return {
+      eventId: eventRef.id,
+      keyId: doc.id,
+      label: typeof data.label === 'string' ? data.label : '',
+    };
+  }
+  return null;
 }
 
 /**

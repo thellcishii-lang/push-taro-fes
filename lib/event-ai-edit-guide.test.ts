@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   aiEditEndpoints,
+  buildAiConnectDocument,
   buildAiEditConnectionMessage,
   buildAiEditGuide,
 } from './event-ai-edit-guide';
@@ -112,6 +113,9 @@ describe('buildAiEditConnectionMessage', () => {
     );
     expect(message).toContain('X-AI-Key: pta_key12345.secret-secret-secret');
     expect(message).toContain('/setup-status');
+    expect(message).toContain(
+      '最初のアクセス先（ベースURL）には私のイベントIDが入っています。ガイド中の {eventId} はこのベースURLのイベントID部分です。イベントIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。',
+    );
     expect(message).toContain('はじめの進め方（ガイド付きセットアップ）');
   });
 
@@ -122,5 +126,28 @@ describe('buildAiEditConnectionMessage', () => {
       key: null,
     });
     expect(message).toContain('＜管理画面で発行したキー＞');
+  });
+});
+
+
+describe('buildAiConnectDocument', () => {
+  it('実イベントID入りのベースURL・キー・ガイド全文（実ID置換済み）を返す', () => {
+    const doc = buildAiConnectDocument({
+      origin: 'https://example.com/',
+      eventId: 'event-1',
+      key: 'pta_key12345.secret-secret-secret',
+    });
+    expect(doc).toContain(
+      '- APIのベースURL: https://example.com/api/ai/v1/events/event-1',
+    );
+    expect(doc).toContain(
+      'https://example.com/api/ai/v1/events/event-1/setup-status',
+    );
+    expect(doc).toContain('X-AI-Key: pta_key12345.secret-secret-secret');
+    expect(doc).toContain(
+      'ベースURLには私のイベントIDが入っています。ガイド中の {eventId} はこのベースURLのイベントID部分です（下のガイドでは既に実IDに置き換え済みです）。イベントIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。',
+    );
+    expect(doc).toContain('はじめの進め方（ガイド付きセットアップ）');
+    expect(doc).not.toContain('/api/ai/v1/events/{eventId}');
   });
 });

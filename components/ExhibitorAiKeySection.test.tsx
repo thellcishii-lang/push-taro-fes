@@ -94,6 +94,12 @@ describe('ExhibitorAiKeySection', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
+    // 接続URLが主に出て、大きなコピーボタンが付く
+    expect(container.textContent).toContain('AI接続URL（このURLをAIに渡すだけ）');
+    expect(container.textContent).toContain(
+      '/ai-connect/pte_event-1.key12345.secret-secret-secret',
+    );
+    expect(container.textContent).toContain('接続URLをコピー');
     const textarea = container.querySelector('textarea');
     expect(textarea?.value).toContain('/api/ai/guide');
     expect(textarea?.value).toContain(
