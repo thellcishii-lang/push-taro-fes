@@ -5,14 +5,12 @@
 // 以前は⑤設定の中の1セクションだったが、初詣と同形に専用画面へ移した。
 // 主催者が AI編集キーを発行・失効し、接続ガイドの URL を確認し、
 // AI が行った編集の履歴を見るための画面部品。
-// 発行直後だけ、1回限り・24時間期限の連携URLと、実キー入りの
-// 接続メッセージを表示する（再表示はできない）。
-// 連携URLはコピーして自分の AI に渡すだけで、説明・ベースURL・キーが
-// URL の中に入っている。URLを開けない／読み取れない AI には
-// 接続メッセージを貼って渡す（2026-12-24: URLだけの形で繋がらない
-// AI があったため接続メッセージ表示を復活）。
-// コピーした方は表示が消えるが、もう一方は残る（URLをコピーして
-// AIが開けなかったときに、接続メッセージへ切り替えられるように）。
+// 発行直後だけ連携URLを表示する（キー平文は画面に出さない。
+// 再表示はできない）。連携URLはコピーして自分の AI に渡すだけで、
+// そのURL自体が API ベースURLになる（DX-taro形。説明・現在の
+// 状態・キーは開いた先の本文に入っている。本文は最初に開いて
+// から30分以内なら何度でも開け、ベースURL接続は失効まで使える）。
+// コピーしたら表示は消える（接続メッセージの予備表示は出さない）。
 import { useCallback, useEffect, useState } from 'react';
 import type { Locale } from '@/lib/i18n';
 import { adminText } from '@/lib/ui-text';
@@ -24,7 +22,7 @@ import {
   adminErrorTextStyle,
 } from '@/components/AdminBrand';
 import { buildAiConnectUrl } from '@/lib/ai-connect-url';
-import { buildAiEditConnectionMessage } from '@/lib/event-ai-edit-guide';
+import { resolveAppOrigin } from '@/lib/app-origin';
 
 const VIOLET = '#6D28D9';
 
@@ -135,14 +133,13 @@ export function AiEditSection({
   const [logs, setLogs] = useState<AiEditLogItem[]>([]);
   const [label, setLabel] = useState('');
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
-  const [issuedKey, setIssuedKey] = useState<string | null>(null);
   const [urlCopied, setUrlCopied] = useState(false);
-  const [messageCopied, setMessageCopied] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const origin =
-    typeof window !== 'undefined' ? window.location.origin : '';
+  // 連携URL・ガイドURLは公開 origin で組み立てる（開いている
+  // ホストが内部ホストでも、AIが接続できるURLを出すため）。
+  const origin = resolveAppOrigin();
   const guideUrl = `${origin}/ai-edit-guide`;
 
   const loadAll = useCallback(async () => {
@@ -177,9 +174,7 @@ export function AiEditSection({
       setIssuedToken(
         typeof data.connectToken === 'string' ? data.connectToken : null,
       );
-      setIssuedKey(typeof data.key === 'string' ? data.key : null);
       setUrlCopied(false);
-      setMessageCopied(false);
       setLabel('');
       void loadAll();
     } catch {
@@ -205,46 +200,24 @@ export function AiEditSection({
     }
   };
 
-  // 発行直後に連携URL（主）と接続メッセージ（予備）を出す。
-  // URL 内はキーとは別の1回限り・24時間期限のトークンで、説明・
-  // ベースURL・キーは URL の中に入っている。接続メッセージには
-  // ガイドURL・実イベントID入りのベースURL・実キーが入っている。
-  // コピーした方は表示が消えるが、もう一方は残る。
-  const connectUrl =
-    issuedToken && origin
-      ? buildAiConnectUrl({ origin, token: issuedToken })
-      : null;
-  const connectionMessage =
-    issuedKey && origin
-      ? buildAiEditConnectionMessage({ origin, eventId, key: issuedKey })
-      : null;
+  // 「一つのURL」接続形（DX-taro形）: 発行直後に連携URLを1つ出し、
+  // 主催者はこれをコピーして自分の AI に渡すだけ。そのURL自体が
+  // API ベースURLで、URL 内はキーとは別のトークン。コピーしたら
+  // 表示は消える。
+  const connectUrl = issuedToken
+    ? buildAiConnectUrl({ origin, token: issuedToken })
+    : null;
 
-  const handleUrlCopied = () => {
+  const handleCopied = () => {
     setIssuedToken(null);
     setUrlCopied(true);
-  };
-
-  const handleMessageCopied = () => {
-    setIssuedKey(null);
-    setMessageCopied(true);
   };
 
   const handleCopyConnectUrl = async () => {
     if (!connectUrl) return;
     try {
       await navigator.clipboard.writeText(connectUrl);
-      handleUrlCopied();
-    } catch {
-      // コピーできない環境では表示から手動でコピーしてもらう
-      // （手動コピーでも onCopy で表示が消える）。
-    }
-  };
-
-  const handleCopyConnectionMessage = async () => {
-    if (!connectionMessage) return;
-    try {
-      await navigator.clipboard.writeText(connectionMessage);
-      handleMessageCopied();
+      handleCopied();
     } catch {
       // コピーできない環境では表示から手動でコピーしてもらう
       // （手動コピーでも onCopy で表示が消える）。
@@ -297,7 +270,7 @@ export function AiEditSection({
       </button>
       {errorMessage && <p style={adminErrorTextStyle}>{errorMessage}</p>}
 
-      {(connectUrl || connectionMessage) && (
+      {issuedToken && connectUrl && (
         <div
           style={{
             marginTop: 16,
@@ -307,110 +280,52 @@ export function AiEditSection({
             border: '1px solid #fde68a',
           }}
         >
-          {connectUrl && (
-            <>
-              <span style={{ display: 'block', fontSize: 14, fontWeight: 700 }}>
-                {adminText(locale, 'aiEditConnectUrlLabel')}
-              </span>
-              <p
-                style={{
-                  fontSize: 12.5,
-                  color: '#92400e',
-                  lineHeight: 1.7,
-                  margin: '6px 0 0',
-                }}
-              >
-                {adminText(locale, 'aiEditConnectUrlNote')}
-              </p>
-              <code
-                onCopy={handleUrlCopied}
-                style={{
-                  display: 'block',
-                  fontSize: 13,
-                  wordBreak: 'break-all',
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: 8,
-                  padding: '10px 12px',
-                  marginTop: 8,
-                }}
-              >
-                {connectUrl}
-              </code>
-              <button
-                onClick={() => void handleCopyConnectUrl()}
-                style={{
-                  ...primaryButtonStyle,
-                  display: 'block',
-                  width: '100%',
-                  marginTop: 10,
-                  padding: '14px 22px',
-                  fontSize: 16,
-                }}
-              >
-                {adminText(locale, 'aiEditCopyConnectUrlButton')}
-              </button>
-            </>
-          )}
-          {connectionMessage && (
-            <div style={{ marginTop: connectUrl ? 20 : 0 }}>
-              <span style={{ display: 'block', fontSize: 14, fontWeight: 700 }}>
-                {adminText(locale, 'aiEditConnectMessageLabel')}
-              </span>
-              <p
-                style={{
-                  fontSize: 12.5,
-                  color: '#92400e',
-                  lineHeight: 1.7,
-                  margin: '6px 0 0',
-                }}
-              >
-                {adminText(locale, 'aiEditConnectMessageNote')}
-              </p>
-              <textarea
-                readOnly
-                value={connectionMessage}
-                onCopy={handleMessageCopied}
-                rows={12}
-                style={{
-                  display: 'block',
-                  width: '100%',
-                  fontSize: 12.5,
-                  lineHeight: 1.6,
-                  backgroundColor: '#ffffff',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: 8,
-                  padding: '10px 12px',
-                  marginTop: 8,
-                  boxSizing: 'border-box',
-                  resize: 'vertical',
-                }}
-              />
-              <button
-                onClick={() => void handleCopyConnectionMessage()}
-                style={{
-                  ...smallButtonStyle,
-                  display: 'block',
-                  width: '100%',
-                  marginTop: 10,
-                  padding: '12px 22px',
-                  fontSize: 14,
-                }}
-              >
-                {adminText(locale, 'aiEditCopyConnectMessageButton')}
-              </button>
-            </div>
-          )}
+          <span style={{ display: 'block', fontSize: 14, fontWeight: 700 }}>
+            {adminText(locale, 'aiEditConnectUrlLabel')}
+          </span>
+          <p
+            style={{
+              fontSize: 12.5,
+              color: '#92400e',
+              lineHeight: 1.7,
+              margin: '6px 0 0',
+            }}
+          >
+            {adminText(locale, 'aiEditConnectUrlNote')}
+          </p>
+          <code
+            onCopy={handleCopied}
+            style={{
+              display: 'block',
+              fontSize: 13,
+              wordBreak: 'break-all',
+              backgroundColor: '#ffffff',
+              border: '1px solid #e2e8f0',
+              borderRadius: 8,
+              padding: '10px 12px',
+              marginTop: 8,
+            }}
+          >
+            {connectUrl}
+          </code>
+          <button
+            onClick={() => void handleCopyConnectUrl()}
+            style={{
+              ...primaryButtonStyle,
+              display: 'block',
+              width: '100%',
+              marginTop: 10,
+              padding: '14px 22px',
+              fontSize: 16,
+            }}
+          >
+            {adminText(locale, 'aiEditCopyConnectUrlButton')}
+          </button>
         </div>
       )}
-      {urlCopied && !connectUrl && (
+      {urlCopied && !issuedToken && (
         <p style={{ fontSize: 13, color: '#166534', marginTop: 16 }}>
           {adminText(locale, 'aiEditConnectUrlCopiedNote')}
-        </p>
-      )}
-      {messageCopied && !connectionMessage && (
-        <p style={{ fontSize: 13, color: '#166534', marginTop: 16 }}>
-          {adminText(locale, 'aiEditConnectMessageCopiedNote')}
         </p>
       )}
 

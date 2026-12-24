@@ -1,7 +1,7 @@
 // app/api/events/[eventId]/exhibitor-ai-keys/route.test.ts
 // 自分専用AIキーの発行・一覧・失効（出店者セッション用）:
 // - 出店者本人だけが自分のキーを扱える（ガードの結果をそのまま返す）
-// - 発行時は平文キーは返さず、1回限り連携トークンだけ返す
+// - 発行時は平文キーは返さず、連携トークンだけ返す
 // - 他社のキーの失効は lib が false を返し 404 になる
 import { NextResponse } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -86,7 +86,7 @@ describe('GET /api/events/[eventId]/exhibitor-ai-keys', () => {
 });
 
 describe('POST /api/events/[eventId]/exhibitor-ai-keys', () => {
-  it('キーを発行し、連携トークンと平文キー（発行直後の1回だけ）を返す', async () => {
+  it('キーを発行し、平文は返さず連携トークンだけ返す', async () => {
     const res = await POST(
       new Request('http://localhost/api/events/event-1/exhibitor-ai-keys', {
         method: 'POST',
@@ -97,7 +97,7 @@ describe('POST /api/events/[eventId]/exhibitor-ai-keys', () => {
     );
     expect(res.status).toBe(201);
     const body = await res.json();
-    expect(body.key).toBe('pte_event-1.key12345.secret-secret-secret');
+    expect(body).not.toHaveProperty('key');
     expect(body.connectToken).toBe('ptl_e.event-1.key12345.token12345.secret-secret-secret-secret');
     expect(body.connectTokenExpiresAt).toBe('2027-01-01T00:00:00.000Z');
     expect(mocks.issueExhibitorAiKey).toHaveBeenCalledWith(

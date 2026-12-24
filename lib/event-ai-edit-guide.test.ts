@@ -7,7 +7,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   aiEditEndpoints,
-  buildAiConnectDocument,
   buildAiEditConnectionMessage,
   buildAiEditGuide,
 } from './event-ai-edit-guide';
@@ -132,27 +131,40 @@ describe('buildAiEditConnectionMessage', () => {
     });
     expect(message).toContain('＜管理画面で発行したキー＞');
   });
-});
 
-
-describe('buildAiConnectDocument', () => {
-  it('実イベントID入りのベースURL・キー・ガイド全文（実ID置換済み）を返す', () => {
-    const doc = buildAiConnectDocument({
-      origin: 'https://example.com/',
+  it('連携URL形式では本文の頭に接続状態と現在の状態が入り、ベースURLは連携URL自体になる', () => {
+    const connectUrl = 'https://example.com/ai-connect/TOKEN';
+    const message = buildAiEditConnectionMessage({
+      origin: 'https://example.com',
       eventId: 'event-1',
       key: 'pta_key12345.secret-secret-secret',
+      connectUrl,
+      currentState: ['イベント「夏フェス」', '次に進める項目: タイムテーブル'],
     });
-    expect(doc).toContain(
-      '- APIのベースURL: https://example.com/api/ai/v1/events/event-1',
+    expect(message.startsWith('接続できています。')).toBe(true);
+    expect(message).toContain('現在の状態:');
+    expect(message).toContain('- イベント「夏フェス」');
+    expect(message).toContain('- 次に進める項目: タイムテーブル');
+    expect(message).toContain(`- APIベースURL: ${connectUrl}`);
+    expect(message).toContain(`まず GET ${connectUrl}/setup-status`);
+    expect(message).toContain(`${connectUrl}/summary`);
+    expect(message).toContain('認証ヘッダーは不要です（URL自体が鍵です）');
+    // ヘッダー形式の代替も併記する
+    expect(message).toContain(
+      'https://example.com/api/ai/v1/events/event-1 に認証ヘッダー X-AI-Key: pta_key12345.secret-secret-secret',
     );
-    expect(doc).toContain(
-      'https://example.com/api/ai/v1/events/event-1/setup-status',
+    expect(message).toContain('最初に開いてから30分以内なら何度でも開けます');
+    // ガイドURLは接続情報より前に出る
+    expect(message.indexOf('/ai-edit-guide')).toBeLessThan(
+      message.indexOf('- APIベースURL:'),
     );
-    expect(doc).toContain('X-AI-Key: pta_key12345.secret-secret-secret');
-    expect(doc).toContain(
-      'ベースURLには私のイベントIDが入っています。ガイド中の {eventId} はこのベースURLのイベントID部分です（下のガイドでは既に実IDに置き換え済みです）。イベントIDやURLを推測したり組み立て直したりせず、このベースURLをそのまま使ってください。',
-    );
-    expect(doc).toContain('はじめの進め方（ガイド付きセットアップ）');
-    expect(doc).not.toContain('/api/ai/v1/events/{eventId}');
+  });
+
+  it('ガイドの接続方法は連携URL形式とヘッダー形式の2形式を説明する', () => {
+    const guide = buildAiEditGuide('https://example.com');
+    expect(guide).toContain('連携URL形式（基本）');
+    expect(guide).toContain('ヘッダー形式');
+    expect(guide).toContain('認証ヘッダーは不要です（URL自体が鍵です）');
+    expect(guide).toContain('30分を過ぎると本文は表示されなくなりますが、ベースURLでの接続はキーが失効するまで使えます');
   });
 });

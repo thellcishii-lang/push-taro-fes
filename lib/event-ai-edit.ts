@@ -4,11 +4,13 @@
 // 仕様（初詣の AI編集 v1 / 町おこし lib/event-ai-edit.ts と同じ設計を、
 // EVENT の既存キー作法に適応したもの）:
 // - 主催者は管理画面（AI連携）で「AI連携URL」を発行し、出てきた
-//   連携URL（{origin}/ai-connect/{token}。キーとは別の1回限り・
-//   24時間期限のトークン、lib/ai-connect-token.ts）を自分の AI に
-//   渡すだけ。AI が連携URLを開くと説明・ベースURL・キーが1ページで返る
-//   （app/ai-connect/[key]/route.ts）。AI は HTTPS API
-//   （/api/ai/v1/events/{eventId}/...）にヘッダ X-AI-Key で接続し、
+//   連携URL（{origin}/ai-connect/{token}。キーとは別のトークン、
+//   lib/ai-connect-token.ts）を自分の AI に渡すだけ。そのURL自体が
+//   API ベースURLで、AI が開くと現在の状態・ガイドURL・キー入り
+//   本文が返る（本文は最初に開いてから30分、ベースURL接続は
+//   失効まで）
+//   （app/ai-connect/[key]/route.ts）。AI は連携URLの続きにパスを
+//   付けて（またはヘッダ X-AI-Key 形式で）接続し、
 //   管理画面の代わりに運用（イベント設定・来場者画面設定・チャット
 //   設定・プッシュ・チャンネル・タイムテーブル・出店者・クーポン・
 //   問い合わせチャットの自動返信）を行う。
@@ -20,9 +22,10 @@
 //   自動返信だけは、既存のチャット用キーと AI編集キーの両方を受け
 //   付ける（lib/event-auth.ts の requireOrganizerAiKey）。
 // - キーの保存は SHA-256 ハッシュのみ（平文は画面に出さず、
-//   連携URLの暗号文の中だけに24時間入る）。
+//   連携URLの暗号文の中だけに入る。失効後は連携URLを開いた時点で
+//   暗号文も消え、接続は即座に止まる）。
 //   API 照合は keyId でドキュメントを直接引く。連携URLはキーとは
-//   別の1回限りトークン（lib/ai-connect-token.ts）で、キー単体を
+//   別のトークン（lib/ai-connect-token.ts）で、キー単体を
 //   URL に入れない。検索用ハッシュ（keyLookupHash = キー全体の
 //   SHA-256）と findAiEditKey は旧・キー入り接続URL時代の互換として
 //   残す（現行の連携URLでは使わない）。
@@ -420,11 +423,10 @@ export function summarizeChatSettingsDiff(
 // ─── Firestore 読み書き ───
 
 /**
- * AI編集キーを発行する。あわせて1回限り・24時間期限の連携用
- * トークン（lib/ai-connect-token.ts）を同一バッチで作る。画面へは
- * 連携URLと接続メッセージ（実キー入り）を発行直後だけ出す。
- * 平文キーはこの戻り値で1回だけ返り、発行APIもその1回だけ
- * ブラウザへ返す（保存はハッシュのみ）。
+ * AI編集キーを発行する。あわせて連携用
+ * トークン（lib/ai-connect-token.ts）を同一バッチで作り、画面へは
+ * その連携URLだけを出す。平文キーはこの戻り値で1回だけ返るが、
+ * 発行APIはブラウザへ返さない（連携URLの中に暗号化して入る）。
  */
 export async function issueAiEditKey(
   eventId: string,
@@ -545,8 +547,8 @@ export interface ResolvedAiEditKey {
 
 /**
  * キー単体から所属イベントを特定する（旧・キー入り接続URL時代の
- * 互換用。現行の連携URLは lib/ai-connect-token.ts の1回限り
- * トークンで、ここは使わない）。
+ * 互換用。現行の連携URLは lib/ai-connect-token.ts のトークンで、
+ * ここは使わない）。
  * 検索用ハッシュ（keyLookupHash）でコレクショングループ検索して
  * 候補を絞り、本照合は従来どおり secret のハッシュで行う。
  * 失効済み・期限切れは候補から外す。

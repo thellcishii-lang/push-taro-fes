@@ -1,10 +1,14 @@
 // lib/ai-connect-url.ts
 // 「一つのURL」接続形（2026-12-24 石井さん決定）の連携URL組み立て。
 // キー発行時に {origin}/ai-connect/{token} を1つ出し、主催者・出店者は
-// これをコピーして自分の AI に渡すだけ。URL 内はキーそのものではなく
-// 1回限り・24時間期限の連携用トークン（lib/ai-connect-token.ts）。
-// AI が開くと説明・ベースURL・キーが1つのテキストで返る
-// （app/ai-connect/[key]/route.ts）。他人には渡さない。
+// これをコピーして自分の AI に渡すだけ。そのURL自体が API
+// ベースURLになる（DX-taro形）。URL 内はキーそのものではなく
+// キーとは別の連携用トークン（lib/ai-connect-token.ts。本文は
+// 最初に開いてから30分以内なら何度でも開け、ベースURL接続は
+// キーが失効するまで使える）。AI が開くと「接続できています」
+// と現在の状態、ガイドURL、ベースURL、ヘッダー形式の代替が
+// 返る（app/ai-connect/[key]/route.ts）。キーと同じ扱いにし、
+// 他人には渡さない。
 //
 // 主催者ガイド（lib/event-ai-edit-guide.ts）と出店者ガイド
 // （lib/exhibitor-ai-guide.ts）のどちらにも置かず小さな独立ファイルに
