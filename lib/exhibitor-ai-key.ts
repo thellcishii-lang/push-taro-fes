@@ -2,8 +2,9 @@
 // 出店者の「自分専用AIキー」基盤（初詣ベース移植 E3）。
 //
 // 仕様（2026-12-07 石井さん、初詣で確定した形）:
-// - 出店者は自分の画面（消込画面の AI連携）から自分専用の AI キーを
-//   発行し、自分の AI にキーと接続ガイドを渡す。AI は HTTPS API
+// - 出店者は自分の画面（消込画面の AI連携）から「AI連携URL」を
+//   発行し、出てきた連携URL（キーとは別の1回限り・24時間期限の
+//   トークン、lib/ai-connect-token.ts）を自分の AI に渡す。AI は HTTPS API
 //   （/api/ai/v1/me/...）にヘッダ X-AI-Key で接続する。
 // - キーの権限は「その出店者自身のレコードだけ」に限定する。キー
 //   自体が所属（イベント・出店者）を保持し、API はキーから特定した
@@ -15,7 +16,8 @@
 //   （`pte_`）で、互いに通らない（チャットキーは /me 系を通らず、
 //   自分専用キーはチャット AI API を通らない）。主催者の AI編集
 //   キーは E5 で別途入る想定で、そちらとも分離する。
-// - キーの保存は SHA-256 ハッシュのみ（平文は発行時に1回だけ表示）。
+// - キーの保存は SHA-256 ハッシュのみ（平文は画面に出さず、
+//   連携URLの暗号文の中だけに24時間入る）。
 //   キーの形は `pte_<eventId>.<keyId>.<secret>`。eventId と keyId を
 //   キーに含めることで、キー単体から所属を引ける（コレクション
 //   グループ検索・追加インデックスは不要。E2 のチャットキーと同じ
@@ -26,6 +28,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './firebase-admin';
+import { prepareAiConnectToken } from './ai-connect-token';
 import {
   evaluateChatPostQuota,
   readChatRateState,
@@ -116,15 +119,34 @@ export function exhibitorAiSecretMatches(
   return timingSafeEqual(presentedHash, expected);
 }
 
-/** 自分専用キーを発行する。平文のキーはこの戻り値で1回だけ返す。 */
+/**
+ * 自分専用キーを発行する。あわせて1回限り・24時間期限の連携用
+ * トークン（lib/ai-connect-token.ts）を同一バッチで作り、画面へは
+ * その連携URLだけを出す。平文キーはこの戻り値で1回だけ返るが、
+ * 発行APIはブラウザへ返さない（連携URLの中に暗号化して入る）。
+ */
 export async function issueExhibitorAiKey(
   eventId: string,
   exhibitorId: string,
   label: string,
-): Promise<{ key: string; summary: ExhibitorAiKeySummary }> {
+): Promise<{
+  key: string;
+  connectToken: string;
+  connectTokenExpiresAt: string;
+  summary: ExhibitorAiKeySummary;
+}> {
   const ref = keysRef(eventId).doc();
   const secret = randomBytes(24).toString('base64url');
-  await ref.set({
+  const key = `pte_${eventId}.${ref.id}.${secret}`;
+  const connect = prepareAiConnectToken({
+    kind: 'exhibitor',
+    eventId,
+    keyId: ref.id,
+    exhibitorId,
+    key,
+  });
+  const batch = db.batch();
+  batch.set(ref, {
     exhibitorId,
     hash: hashSecret(secret),
     label,
@@ -132,9 +154,13 @@ export async function issueExhibitorAiKey(
     lastUsedAt: null,
     revokedAt: null,
   });
+  batch.set(connect.ref, connect.data);
+  await batch.commit();
   const snap = await ref.get();
   return {
-    key: `pte_${eventId}.${ref.id}.${secret}`,
+    key,
+    connectToken: connect.token,
+    connectTokenExpiresAt: connect.expiresAt,
     summary: {
       id: ref.id,
       label,

@@ -2,15 +2,15 @@
 
 // components/ExhibitorAiKeySection.tsx
 // 出店者の「自分専用AIキー」の発行・失効エリア（初詣ベース移植 E3）。
-// 発行した時だけ、接続URL（主）と接続メッセージ（予備）を一度だけ
-// 表示する。接続URLはコピーして自分の AI に渡すだけで、説明・
-// 接続先・キーが URL の中に入っている。
+// 発行した時だけ、1回限り・24時間期限の連携URLを一度だけ表示する
+// （キー平文は画面に出さない）。連携URLはコピーして自分の AI に
+// 渡すだけで、説明・接続先・キーが URL の中に入っている。
+// コピーしたら表示は消える（2026-12-24: 接続メッセージの予備表示は廃止）。
 // キーの権限は自分のレコードだけ（lib/exhibitor-ai-key.ts）。
 // 固定文は lib/ui-text.ts の REDEEM_TEXT（本人の言語で出す）。
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Locale } from '@/lib/i18n';
 import { redeemAiText } from '@/lib/redeem-ai-text';
-import { buildExhibitorAiConnectionMessage } from '@/lib/exhibitor-ai-guide';
 import { buildAiConnectUrl } from '@/lib/ai-connect-url';
 
 type CallApi = (path: string, init?: RequestInit) => Promise<unknown>;
@@ -62,66 +62,31 @@ export default function ExhibitorAiKeySection({
 }) {
   const [keys, setKeys] = useState<AiKeyItem[] | null>(null);
   const [label, setLabel] = useState('');
-  const [issuedMessage, setIssuedMessage] = useState('');
-  const [issuedKey, setIssuedKey] = useState('');
+  const [issuedToken, setIssuedToken] = useState('');
   const [urlCopied, setUrlCopied] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const messageRef = useRef<HTMLTextAreaElement | null>(null);
-  const copyTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
-
-  // 接続メッセージ全文を1タップでコピーする。Clipboard APIが使えない
-  // 古いブラウザでは、textareaを選択して execCommand にフォールバックする。
-  const handleCopyAll = async () => {
-    let ok = false;
-    try {
-      await navigator.clipboard.writeText(issuedMessage);
-      ok = true;
-    } catch {
-      const el = messageRef.current;
-      if (el) {
-        el.focus();
-        el.select();
-        try {
-          ok = document.execCommand('copy');
-        } catch {
-          ok = false;
-        }
-      }
-    }
-    if (ok) {
-      setCopied(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
-  // 「一つのURL」接続形（2026-12-24）: 発行直後に接続URLを1つ出し、
-  // 本人はこれをコピーして自分の AI に渡すだけ。説明・接続先・キーは
-  // URLの中に入っている。URL自体がキーそのもの。
-  const connectUrl = issuedKey
-    ? buildAiConnectUrl({ origin: window.location.origin, key: issuedKey })
+  // 「一つのURL」接続形（2026-12-24）: 発行直後に連携URLを1つ出し、
+  // 本人はこれをコピーして自分の AI に渡すだけ。URL 内はキーとは
+  // 別の1回限り・24時間期限のトークンで、説明・接続先・キーは
+  // URL の中に入っている。コピーしたら表示は消える。
+  const connectUrl = issuedToken
+    ? buildAiConnectUrl({ origin: window.location.origin, token: issuedToken })
     : '';
+
+  const handleCopied = () => {
+    setIssuedToken('');
+    setUrlCopied(true);
+  };
 
   const handleCopyConnectUrl = async () => {
     if (!connectUrl) return;
     try {
       await navigator.clipboard.writeText(connectUrl);
-      setUrlCopied(true);
-      window.setTimeout(() => setUrlCopied(false), 2000);
+      handleCopied();
     } catch {
       // コピーできない環境では表示から手動でコピーしてもらう
+      // （手動コピーでも onCopy で表示が消える）。
     }
   };
 
@@ -144,9 +109,7 @@ export default function ExhibitorAiKeySection({
   const handleIssue = async () => {
     setBusy(true);
     setError('');
-    setIssuedMessage('');
-    setIssuedKey('');
-    setCopied(false);
+    setIssuedToken('');
     setUrlCopied(false);
     try {
       const data = (await callApi(
@@ -155,15 +118,9 @@ export default function ExhibitorAiKeySection({
           method: 'POST',
           body: JSON.stringify({ label: label.trim() || undefined }),
         },
-      )) as { key?: string };
-      if (typeof data.key === 'string' && data.key) {
-        setIssuedKey(data.key);
-        setIssuedMessage(
-          buildExhibitorAiConnectionMessage({
-            origin: window.location.origin,
-            key: data.key,
-          }),
-        );
+      )) as { connectToken?: string };
+      if (typeof data.connectToken === 'string' && data.connectToken) {
+        setIssuedToken(data.connectToken);
       }
       setLabel('');
       await load();
@@ -233,103 +190,61 @@ export default function ExhibitorAiKeySection({
         {redeemAiText(locale, 'aiKeyIssueButton')}
       </button>
 
-      {issuedMessage && (
+      {issuedToken && connectUrl && (
         <div style={{ marginTop: 14 }}>
-          <p style={{ fontSize: 12.5, color: '#b45309', margin: 0 }}>
-            {redeemAiText(locale, 'aiKeyIssuedNote')}
+          <p style={{ fontSize: 14, fontWeight: 700, margin: 0 }}>
+            {redeemAiText(locale, 'aiKeyConnectUrlLabel')}
           </p>
-          {connectUrl && (
-            <div style={{ marginTop: 14, marginBottom: 18 }}>
-              <p style={{ fontSize: 14, fontWeight: 700, margin: 0 }}>
-                {redeemAiText(locale, 'aiKeyConnectUrlLabel')}
-              </p>
-              <p
-                style={{
-                  fontSize: 12.5,
-                  color: '#b45309',
-                  lineHeight: 1.7,
-                  margin: '6px 0 0',
-                }}
-              >
-                {redeemAiText(locale, 'aiKeyConnectUrlNote')}
-              </p>
-              <code
-                style={{
-                  display: 'block',
-                  fontSize: 13,
-                  wordBreak: 'break-all',
-                  backgroundColor: '#fffbeb',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: 10,
-                  padding: '10px 12px',
-                  marginTop: 8,
-                }}
-              >
-                {connectUrl}
-              </code>
-              <button
-                type="button"
-                onClick={() => void handleCopyConnectUrl()}
-                style={{
-                  display: 'block',
-                  width: '100%',
-                  marginTop: 10,
-                  padding: '14px',
-                  border: 'none',
-                  borderRadius: 12,
-                  backgroundColor: urlCopied ? '#dcfce7' : ACCENT,
-                  color: urlCopied ? '#166534' : '#ffffff',
-                  fontWeight: 700,
-                  fontSize: 16,
-                  cursor: 'pointer',
-                }}
-              >
-                {redeemAiText(
-                  locale,
-                  urlCopied ? 'aiKeyCopiedLabel' : 'aiKeyCopyConnectUrlButton',
-                )}
-              </button>
-            </div>
-          )}
-          <p style={{ fontSize: 13, fontWeight: 700, margin: 0 }}>
-            {redeemAiText(locale, 'aiKeyConnectionLabel')}
-          </p>
-          <textarea
-            ref={messageRef}
-            readOnly
-            value={issuedMessage}
-            rows={10}
+          <p
             style={{
-              ...inputStyle,
-              fontSize: 13,
-              lineHeight: 1.6,
-              backgroundColor: '#fffbeb',
+              fontSize: 12.5,
+              color: '#b45309',
+              lineHeight: 1.7,
+              margin: '6px 0 0',
             }}
-            onFocus={(e) => e.target.select()}
-          />
+          >
+            {redeemAiText(locale, 'aiKeyConnectUrlNote')}
+          </p>
+          <code
+            onCopy={handleCopied}
+            style={{
+              display: 'block',
+              fontSize: 13,
+              wordBreak: 'break-all',
+              backgroundColor: '#fffbeb',
+              border: '1px solid #e2e8f0',
+              borderRadius: 10,
+              padding: '10px 12px',
+              marginTop: 8,
+            }}
+          >
+            {connectUrl}
+          </code>
           <button
             type="button"
-            onClick={() => void handleCopyAll()}
+            onClick={() => void handleCopyConnectUrl()}
             style={{
               display: 'block',
               width: '100%',
               marginTop: 10,
-              padding: '12px',
-              border: `1px solid ${ACCENT}`,
+              padding: '14px',
+              border: 'none',
               borderRadius: 12,
-              backgroundColor: copied ? '#dcfce7' : '#ffffff',
-              color: copied ? '#166534' : ACCENT,
+              backgroundColor: ACCENT,
+              color: '#ffffff',
               fontWeight: 700,
-              fontSize: 14.5,
+              fontSize: 16,
               cursor: 'pointer',
             }}
           >
-            {redeemAiText(
-              locale,
-              copied ? 'aiKeyCopiedLabel' : 'aiKeyCopyAllButton',
-            )}
+            {redeemAiText(locale, 'aiKeyCopyConnectUrlButton')}
           </button>
         </div>
+      )}
+      {urlCopied && !issuedToken && (
+        <p style={{ fontSize: 13, color: '#166534', marginTop: 14 }}>
+          {redeemAiText(locale, 'aiKeyConnectUrlCopiedNote')}
+        </p>
       )}
 
       {error && (
