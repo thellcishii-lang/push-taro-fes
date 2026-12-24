@@ -111,6 +111,17 @@ describe('aiConnectInternalPath', () => {
         path: ['profile'],
       }),
     ).toBe('/api/ai/v1/me/profile');
+    // 主催者と同じ最初の一手の名前でも現状まとめ（/me）が返る
+    for (const path of [
+      ['summary'],
+      ['setup-status'],
+      ['me', 'summary'],
+      ['me', 'setup-status'],
+    ]) {
+      expect(
+        aiConnectInternalPath({ kind: 'exhibitor', eventId: 'e', path }),
+      ).toBe('/api/ai/v1/me');
+    }
   });
 
   it('遡行・空セグメントは弾く', () => {

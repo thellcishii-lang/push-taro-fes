@@ -170,6 +170,8 @@ async function fetchExhibitorState(input: {
     const data = (await res.json()) as {
       event?: { name?: unknown };
       exhibitor?: { name?: unknown };
+      summary?: unknown;
+      next?: { label?: unknown } | null;
     };
     const lines: string[] = [];
     if (typeof data.event?.name === 'string' && data.event.name) {
@@ -177,6 +179,12 @@ async function fetchExhibitorState(input: {
     }
     if (typeof data.exhibitor?.name === 'string' && data.exhibitor.name) {
       lines.push(`出店者「${data.exhibitor.name}」として接続しています`);
+    }
+    if (typeof data.summary === 'string' && data.summary) {
+      lines.push(data.summary);
+    }
+    if (typeof data.next?.label === 'string' && data.next.label) {
+      lines.push(`次に進める項目: ${data.next.label}`);
     }
     return lines.length > 0 ? lines : fallback;
   } catch {
